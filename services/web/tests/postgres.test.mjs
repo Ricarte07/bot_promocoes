@@ -72,8 +72,8 @@ test('sem visita mais nova que a última mudança, o histórico fica como veio',
 });
 
 test('conexão: banco remoto só com SSL, local sem SSL, e o sslmode sai da URL', () => {
-  const remoto = connectionConfig('postgresql://u:s%40x@aws-1-sa-east-1.pooler.supabase.com:5432/postgres?sslmode=require');
-  assert.deepEqual(remoto.ssl, { rejectUnauthorized: false });
+  const remoto = connectionConfig('postgresql://u:s%40x@aws-1-sa-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full');
+  assert.deepEqual(remoto.ssl, {ca: process.env.DATABASE_CA, rejectUnauthorized: true });
   assert.ok(!remoto.connectionString.includes('sslmode'));
   assert.ok(remoto.connectionString.includes('s%40x'), 'a senha codificada continua codificada');
   assert.equal(remoto.keepAlive, true);

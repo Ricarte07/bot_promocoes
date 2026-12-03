@@ -36,7 +36,7 @@ def test_falha_de_conexao_nao_expoe_credenciais(monkeypatch):
         raise psycopg.OperationalError('senha-secreta que não deve aparecer')
     monkeypatch.setattr(psycopg, 'connect', falhar)
     with pytest.raises(RuntimeError, match='Não foi possível conectar') as erro:
-        conectar('postgresql://usuario:senha-secreta@db.exemplo.com/postgres?sslmode=require')
+        conectar('postgresql://usuario:senha-secreta@db.exemplo.com/postgres?sslmode=verify-full')
     assert 'senha-secreta' not in str(erro.value)
 
 
@@ -51,7 +51,7 @@ def test_conexao_liga_o_keepalive(monkeypatch):
     import psycopg
     recebido = {}
     monkeypatch.setattr(psycopg, 'connect', lambda **opcoes: recebido.update(opcoes))
-    conectar('postgresql://usuario:senha@db.exemplo.com/postgres?sslmode=require')
+    conectar('postgresql://usuario:senha@db.exemplo.com/postgres?sslmode=verify-full')
     assert recebido['keepalives'] == 1
     assert recebido['keepalives_idle'] <= 60
     assert recebido['keepalives_interval'] <= 30

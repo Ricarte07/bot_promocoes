@@ -84,9 +84,12 @@ existe: precisam de uma migração (um `ALTER TABLE` rodado à parte) ou da recr
    indicada para processos persistentes em redes IPv4. Use exatamente o endereço
    mostrado no painel. A conexão direta serve se a máquina tiver IPv6.
 3. Troque a `DATABASE_URL` do `.env` pela do Supabase (há um exemplo comentado no
-   `.env.example`), com a senha de **banco** e `?sslmode=require`. Codifique
-   caracteres especiais da senha com percent-encoding. `require` criptografa; para
-   validar também o certificado, use `sslmode=verify-full&sslrootcert=/caminho/certificado.crt`.
+   `.env.example`), com a senha de **banco**. Codifique caracteres especiais da
+   senha com percent-encoding. Baixe o certificado (CA) do Supabase, nas
+   configurações de SSL do banco, e termine a URL com
+   `?sslmode=verify-full&sslrootcert=/caminho/absoluto/supabase-ca.crt`. Banco
+   remoto sem `verify-full` é recusado: só criptografar não confirma que o
+   servidor é o verdadeiro.
 4. Com Transaction pooler (6543), os prepared statements automáticos já estão
    desabilitados nos clientes Python; a transação é por produto.
 5. Só o bot oficial roda com `--eventos redis`; testes e experimentos contra o
@@ -149,6 +152,7 @@ na ordem, cada um uma vez. O `schema.sql` atual já inclui todos eles.
 | `EVENTOS_TRANSPORTE` | `console` (padrão seguro), `redis` ou `postgres`. Independente da fonte e da persistência. |
 | `REDIS_URL` | Obrigatória com transporte Redis; também usada pelo notifier. |
 | `PANEL_DATABASE_URL` | Opcional, recomendada: conexão só-leitura da web (veja "Usuário só-leitura do painel"). Sem ela, a web usa a `DATABASE_URL`. |
+| `DATABASE_CA` | Só a web, onde não há o arquivo do certificado (Vercel): o conteúdo do certificado (CA) do banco. Localmente, use `sslrootcert` na URL. |
 | `CATALOG_SOURCE` | `postgres` ou `json`. Sem valor, a web escolhe PostgreSQL se houver `DATABASE_URL`. |
 | `SCRAPER_PYTHON` | Só os testes da web: o Python do scraper, usado para gravar dados de teste. O painel em si lê o banco pelo driver `pg`. |
 | `PRODUCTS_FILE` | Caminho opcional do JSON da web. O scraper usa `--produtos`. |
