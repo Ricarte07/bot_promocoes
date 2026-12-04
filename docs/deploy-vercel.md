@@ -30,10 +30,13 @@ publica só o painel.
    | Nome | Valor |
    | --- | --- |
    | `CATALOG_SOURCE` | `postgres` |
-   | `PANEL_DATABASE_URL` | a URL do **Session pooler** com o usuário só-leitura: `postgresql://painel_leitura.<id do projeto>:<senha>@aws-1-sa-east-1.pooler.supabase.com:5432/postgres?sslmode=require` |
+   | `PANEL_DATABASE_URL` | a URL do **Session pooler** com o usuário só-leitura: `postgresql://painel_leitura.<id do projeto>:<senha>@aws-1-sa-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full` |
+   | `DATABASE_CA` | o conteúdo inteiro do certificado (CA) baixado do Supabase, incluindo as linhas `BEGIN CERTIFICATE` e `END CERTIFICATE` |
 
-   A mesma linha que está no `.env` da raiz serve. Cole direto na Vercel, sem mandar a
-   senha por chat ou e-mail.
+   Se a linha do `.env` da raiz tiver `&sslrootcert=...`, apague esse trecho: o arquivo
+   não existe na Vercel. Cole direto na Vercel, sem mandar a senha por chat ou e-mail.
+   Cadastre a `DATABASE_CA` antes de publicar a versão que verifica o certificado, senão
+   o painel não conecta.
 5. Clique em **Deploy**. Leva uns 2 minutos.
 6. Depois do primeiro deploy, em **Settings → Functions → Function Region**, escolha
    **São Paulo, Brazil (gru1)**: o banco está em São Paulo, e com a função lá cada
@@ -44,7 +47,7 @@ publica só o painel.
 - Abra o endereço que a Vercel mostrar (algo como `bot-promocoes.vercel.app`).
 - O cartão "Promoções do bot" deve mostrar o mesmo número do painel local.
 - Se aparecer "Não foi possível carregar os produtos", confira a `PANEL_DATABASE_URL`
-  (usuário `painel_leitura.<id>`, senha, `?sslmode=require` no fim) e veja o erro em
+  (usuário `painel_leitura.<id>`, senha, sem `sslrootcert`) e a `DATABASE_CA`, e veja o erro em
   **Deployments → (o deploy) → Logs**.
 
 ## Depois de publicado

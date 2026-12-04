@@ -32,12 +32,19 @@ ORDER BY h.coletado_em,h.id`;
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1'];
 
+// Qualquer outro parâmetro (host, ssl...) pode mudar o destino ou desligar o TLS no pg.
+const ALLOWED_PARAMS = ['sslmode', 'sslrootcert', 'application_name', 'connect_timeout'];
+
 // Mesmas regras de conexão do scraper (infrastructure/persistencia/postgres.py):
 // banco remoto só com SSL, sessão só-leitura, tempo limite e keepalive.
 export function connectionConfig(url: string): ClientConfig {
   const parsed = new URL(url);
   const host = parsed.hostname.replace(/^\[|\]$/g, '');
-  const remote = host !== '' && !LOCAL_HOSTS.includes(host);
+  if (!host) throw new Error('A URL do PostgreSQL precisa informar o host');
+  if ([...parsed.searchParams.keys()].some((name) => !ALLOWED_PARAMS.includes(name))) {
+  throw new Error('A URL do PostgreSQL tem parâmetro não permitido');
+  }
+  const remote = !LOCAL_HOSTS.includes(host);
   const sslmode = parsed.searchParams.get('sslmode');
   if (remote && sslmode && !['require', 'verify-ca', 'verify-full'].includes(sslmode)) {
     throw new Error('PostgreSQL remoto exige SSL');
@@ -46,9 +53,10 @@ export function connectionConfig(url: string): ClientConfig {
   parsed.searchParams.delete('sslmode');
   return {
     connectionString: parsed.toString(),
-    // Como o sslmode=require do libpq: conexão criptografada. O certificado do Supabase
-    // é assinado pela autoridade do próprio Supabase, que não está na lista padrão do Node.
-    ssl: remote ? { rejectUnauthorized: false } : false,
+    // O certificado do servidor é verificado. O do Supabase é assinado pela autoridade
+    // do próprio Supabase, que não está na lista padrão do Node: o conteúdo dela vem de
+    // DATABASE_CA, ou o arquivo vem do sslrootcert na URL (que o pg usa no lugar desta opção).
+    ssl: remote ? { ca: process.env.DATABASE_CA, rejectUnauthorized: true } : false,
     connectionTimeoutMillis: 5000,
     statement_timeout: 8000,
     query_timeout: 10000,

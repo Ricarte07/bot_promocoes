@@ -28,11 +28,13 @@ def conectar(database_url: str):
         raise ValueError("PostgreSQL selecionado: defina DATABASE_URL no .env ou ambiente")
     try:
         parametros = conninfo_to_dict(database_url)
-        host = parametros.get('host', '')
-        if host and not host.startswith('/') and host not in ('localhost', '127.0.0.1', '::1'):
-            if parametros.get('sslmode', 'require') not in ('require', 'verify-ca', 'verify-full'):
-                raise ValueError("Conexão PostgreSQL remota exige sslmode=require ou verify-full")
-            parametros.setdefault('sslmode', 'require')
+        destinos = [parametros[c] for c in ('host', 'hostaddr') if parametros.get(c)]
+        if not destinos:
+            raise ValueError("A DATABASE_URL precisa informar o host")
+        if not all(d.startswith('/') or d in ('localhost', '127.0.0.1', '::1') for d in destinos):
+            if parametros.get('sslmode', 'verify-full') != 'verify-full':
+                raise ValueError("Conexão PostgreSQL remota exige sslmode=verify-full&sslrootcert=/caminho/certificado.crt")
+            parametros.setdefault('sslmode', 'verify-full')
         return psycopg.connect(
             **parametros, autocommit=True, row_factory=dict_row,
             connect_timeout=10, prepare_threshold=None,

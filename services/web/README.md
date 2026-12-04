@@ -26,10 +26,12 @@ O servidor Next.js lê o banco direto, com o driver `pg` do Node: não precisa d
 ```dotenv
 CATALOG_SOURCE=postgres
 # Usuário só-leitura do painel (sql/003_painel_somente_leitura.sql). Sem ela, usa DATABASE_URL.
-PANEL_DATABASE_URL=postgresql://painel_leitura.ID_DO_PROJETO:SENHA@HOST:5432/postgres?sslmode=require
+PANEL_DATABASE_URL=postgresql://painel_leitura.ID_DO_PROJETO:SENHA@HOST:5432/postgres?sslmode=verify-full&sslrootcert=/caminho/absoluto/supabase-ca.crt
 ```
 
-A conexão segue as mesmas regras do scraper: banco remoto só com SSL, sessão só-leitura, tempo limite e keepalive. Credenciais nunca são enviadas ao navegador. Exportação estática não é suportada (a página lê o banco a cada acesso). O catálogo parte de `ofertas` e usa o identificador persistido pelo coletor, incluindo os produtos descobertos em categorias e outras lojas.
+Banco remoto tem o certificado verificado. Localmente, `sslrootcert` aponta para o arquivo da CA. Onde o arquivo não existe (Vercel), tire o `sslrootcert` da URL e coloque o conteúdo do certificado em `DATABASE_CA`.
+
+A conexão também usa sessão só-leitura, tempo limite e keepalive. Credenciais nunca são enviadas ao navegador. Exportação estática não é suportada (a página lê o banco a cada acesso). O catálogo parte de `ofertas` e usa o identificador persistido pelo coletor, incluindo os produtos descobertos em categorias e outras lojas.
 
 ## Comportamento
 
