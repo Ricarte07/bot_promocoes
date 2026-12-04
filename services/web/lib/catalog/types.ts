@@ -26,6 +26,12 @@ export type Catalog = {
   products: Product[];
   source: 'json' | 'postgres';
   error: boolean;
-  // Quando o servidor leu os dados: base fixa para "visto há X", igual no servidor e no navegador.
+  // Quando o servidor consultou a fonte, com sucesso ou não: base fixa para "visto há X",
+  // igual no servidor e no navegador, e para saber quando atualizar de novo.
   loadedAt: string;
+  // A coleta mais recente do bot (a maior ofertas.atualizada_em). É outra hora: o bot pode
+  // estar parado há dias e o painel ter consultado agora. null sem dado de coleta.
+  lastCollection: string | null;
+  // Código curto da leitura que falhou, o mesmo do log do servidor; null quando deu certo.
+  errorId: string | null;
 };

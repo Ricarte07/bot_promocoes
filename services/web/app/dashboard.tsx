@@ -6,8 +6,8 @@ import Link from 'next/link';
 import Brand from './brand';
 import ThemeToggle from './theme-toggle';
 import { useRelogio } from './use-relogio';
-import { formatTime } from '../lib/products/format';
 import type { Catalog, Product } from '../lib/catalog/types';
+import { catalogView, timeLine } from '../lib/catalog/view';
 import ProductCard from '../components/catalog/product-card';
 import PriceHistory from '../components/catalog/price-history';
 import CatalogStats from '../components/catalog/catalog-stats';
@@ -55,9 +55,15 @@ export default function Dashboard({ catalog }: { catalog: Catalog }) {
     setSection('Histórico');
   }
 
-  const products = catalog.products;
+  // A última leitura que deu certo: se uma atualização automática falhar, a tela
+  // continua com ela (e avisa) em vez de trocar tudo por uma mensagem de erro.
+  const [lastGood, setLastGood] = useState<Catalog | null>(catalog.error ? null : catalog);
+  if (!catalog.error && catalog !== lastGood) setLastGood(catalog);
+  const view = catalogView(catalog, lastGood);
+  const products = view.kind === 'dados' ? view.catalog.products : [];
+  const dataTime = timeLine(view);
   // Relógio para "visto há X" e para o corte de 24 h: começa na hora em que o servidor
-  // leu os dados e anda enquanto a página está aberta.
+  // consultou a fonte e anda enquanto a página está aberta.
   const loadedAt = Date.parse(catalog.loadedAt);
   const now = useRelogio(loadedAt);
   const invalidRange = hasInvalidPriceRange(filters);
@@ -108,7 +114,7 @@ export default function Dashboard({ catalog }: { catalog: Catalog }) {
               onClick={() => setSection(s)}
             >
               {s}
-              {s === 'Produtos' && <span>{products.length}</span>}
+              {s === 'Produtos' && view.kind !== 'falha' && <span>{products.length}</span>}
             </button>
           ))}
         </nav>
@@ -129,25 +135,32 @@ export default function Dashboard({ catalog }: { catalog: Catalog }) {
             <button className="refresh" onClick={refresh} disabled={pending}>
               {pending ? 'Atualizando…' : '↻ Atualizar dados'}
             </button>
-            <small className="data-time" role="status">
+            <small
+              className={view.kind === 'dados' && view.refreshFailedAt ? 'data-time warning' : 'data-time'}
+              role="status"
+            >
               {pending
                 ? 'Buscando os dados mais recentes…'
-                : `Dados de ${formatTime(catalog.loadedAt)} · atualiza sozinho a cada 5 min`}
+                : dataTime && `${dataTime} · atualiza sozinho a cada 5 min`}
             </small>
           </div>
         </div>
-        <CatalogStats products={products} filtered={filtered} priced={priced} now={now} />
-        {catalog.error ? (
+        {view.kind === 'dados' && (
+          <CatalogStats products={products} filtered={filtered} priced={priced} now={now} />
+        )}
+        {view.kind === 'falha' ? (
           <section className="empty error" role="alert">
-            <h2>Não foi possível carregar os produtos</h2>
-            <p>
-              {catalog.source === 'postgres'
-                ? 'Verifique a conexão, as tabelas existentes e o Python com psycopg no servidor.'
-                : 'Verifique se o arquivo de produtos existe e contém uma lista válida de lojas e URLs.'}
-            </p>
+            <h2>Não foi possível carregar agora</h2>
+            <p>Tente novamente em alguns instantes.</p>
             <button onClick={refresh} disabled={pending}>
               Tentar novamente
             </button>
+            {view.errorId && <small className="error-id">Código da falha: {view.errorId}</small>}
+          </section>
+        ) : view.kind === 'vazio' ? (
+          <section className="empty">
+            <h2>Nenhum produto ainda</h2>
+            <p>Os produtos aparecem aqui depois da primeira coleta do bot.</p>
           </section>
         ) : (
           <>
@@ -202,19 +215,9 @@ export default function Dashboard({ catalog }: { catalog: Catalog }) {
                 </>
               ) : (
                 <div className="empty">
-                  <h2>
-                    {products.length
-                      ? 'Nenhum produto corresponde aos filtros'
-                      : 'Nenhum produto cadastrado'}
-                  </h2>
-                  <p>
-                    {products.length
-                      ? 'Experimente ampliar a faixa de preços ou limpar a seleção.'
-                      : 'Os produtos aparecerão quando cadastrados na fonte utilizada pelo scraper.'}
-                  </p>
-                  {products.length > 0 && (
-                    <button onClick={clearFilters}>Limpar filtros</button>
-                  )}
+                  <h2>Nenhum produto corresponde aos filtros</h2>
+                  <p>Experimente ampliar a faixa de preços ou limpar a seleção.</p>
+                  <button onClick={clearFilters}>Limpar filtros</button>
                 </div>
               ))}
             {section === 'Histórico' && (
