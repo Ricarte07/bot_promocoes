@@ -33,7 +33,9 @@ export default function CatalogStats({
         <small>
           {stale
             ? `${stale} sem atualização há mais de ${FRESH_HOURS} h: o preço pode ter mudado`
-            : 'Todos os preços foram conferidos recentemente'}
+            : filtered.length
+              ? 'Todos os preços foram conferidos recentemente'
+              : 'Nenhum produto na seleção'}
         </small>
       </article>
       <article>

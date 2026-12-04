@@ -243,3 +243,6 @@ header{position:static}
 .product-price .list-price{display:block;margin-top:5px;font-size:13px;color:var(--muted)}
 .product-price .list-price del{display:inline;margin:0}
 @media(max-width:760px){.refresh-area{align-items:flex-start}.data-time{text-align:left}}
+/* Atualização que falhou com os dados anteriores na tela, e o código que aparece no log. */
+.data-time.warning{color:var(--error)}
+.error-id{display:block;margin-top:16px;font-size:11px;color:var(--muted)}

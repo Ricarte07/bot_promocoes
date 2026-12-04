@@ -1,6 +1,7 @@
 import { Client, type ClientConfig } from 'pg';
 import { mapProduct } from './map-product';
 import type { Row } from './map-product';
+import { inStage, ReadFailure } from './read-failure';
 import type { DiscountOrigin, Product } from './types';
 
 const ORIGINS: DiscountOrigin[] = ['referencia', 'menor_30_dias', 'preco_de_loja'];
@@ -125,17 +126,35 @@ export function closeAtLastVisit(
   return [...history, { price, date: lastVisit }];
 }
 
-export async function readPostgresProducts(): Promise<Product[]> {
+// O que a leitura usa do cliente do pg; os testes trocam por um cliente falso.
+export type DatabaseClient = {
+  connect(): Promise<unknown>;
+  query(sql: string): Promise<{ rows: Row[] }>;
+  end(): Promise<unknown>;
+};
+
+export async function readPostgresProducts(
+  createClient: (config: ClientConfig) => DatabaseClient = (config) => new Client(config),
+): Promise<Product[]> {
   // PANEL_DATABASE_URL: usuário só-leitura próprio do painel (sql/003_painel_somente_leitura.sql).
   const url = process.env.PANEL_DATABASE_URL || process.env.DATABASE_URL;
-  if (!url) throw new Error('Defina PANEL_DATABASE_URL ou DATABASE_URL');
-  const client = new Client(connectionConfig(url));
-  await client.connect();
+  const client = await inStage('configurar', () => {
+    if (!url) throw new ReadFailure('configurar', 'SEM_URL');
+    return createClient(connectionConfig(url));
+  });
+  await inStage('conectar', () => client.connect());
   try {
-    const offers = await client.query<Row>(OFFERS_SQL);
-    const history = await client.query<Row>(HISTORY_SQL);
-    return mapDatabaseProducts({ offers: offers.rows, history: history.rows });
+    // Ofertas e histórico saem da mesma "foto" do banco: se o bot gravar um preço entre
+    // as duas consultas, a lista e o gráfico não ficam desencontrados.
+    await inStage('conectar', () => client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'));
+    const offers = await inStage('ler_ofertas', () => client.query(OFFERS_SQL));
+    const history = await inStage('ler_historico', () => client.query(HISTORY_SQL));
+    await inStage('ler_historico', () => client.query('COMMIT'));
+    return await inStage('montar_lista', () =>
+      mapDatabaseProducts({ offers: offers.rows, history: history.rows }),
+    );
   } finally {
-    await client.end();
+    // Fechar a conexão não pode esconder o erro da leitura.
+    await client.end().catch(() => undefined);
   }
 }

@@ -86,8 +86,8 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: services/web/package-lock.json
-      # O painel lê o Postgres por um subprocesso Python com psycopg; o teste
-      # de integração grava pelo caso de uso do scraper e lê pela web.
+      # O painel lê o Postgres direto, com o driver pg. O Python fica aqui só para o
+      # teste de integração, que grava pelo caso de uso do scraper e lê pela web.
       - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
