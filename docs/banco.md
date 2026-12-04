@@ -19,7 +19,7 @@ e quem escolhe é a `DATABASE_URL` do `.env`.
 **Regra:** só um bot grava no banco oficial e só ele roda com `--eventos redis` (que
 leva ao Telegram). Cada banco tem a própria memória; dois bots ligados ao Telegram
 mandariam a mesma promoção duas vezes. O painel publicado lê o oficial com um usuário
-só-leitura (veja "Usuário só-leitura do painel").
+só-leitura (veja "Um usuário para cada função").
 
 ## Configuração inicial
 
@@ -131,7 +131,8 @@ Documentação: [conexões](https://supabase.com/docs/guides/database/connecting
 ## Migrações
 
 Bancos criados com um `sql/schema.sql` antigo recebem as mudanças por estes scripts,
-na ordem, cada um uma vez. O `schema.sql` atual já inclui todos eles.
+na ordem, cada um uma vez. O `schema.sql` atual já inclui todos eles, menos os usuários (`003` e `006`), que
+dependem de onde o banco roda e têm a senha definida à parte.
 
 | Script | O que faz | No Supabase oficial |
 | --- | --- | --- |
@@ -139,21 +140,23 @@ na ordem, cada um uma vez. O `schema.sql` atual já inclui todos eles.
 | `sql/002_historico_so_mudancas.sql` | Apaga linhas repetidas do histórico (opcional) | não precisou: o banco foi criado já sem repetições |
 | `sql/003_painel_somente_leitura.sql` | Usuário `painel_leitura` para o painel | aplicado (senha definida no SQL Editor) |
 | `sql/004_origem_do_desconto.sql` | Colunas `base_desconto` e `desconto_percentual` | aplicado |
-| `sql/005_categorias.sql` | Tabela `categorias` (a lista do menu do Telegram) e coluna `categoria` em `ofertas` e `produtos_monitorados` | pendente: rodar **antes** de ligar o scraper desta versão |
+| `sql/005_categorias.sql` | Tabela `categorias` (a lista do menu do Telegram) e coluna `categoria` em `ofertas` e `produtos_monitorados` | aplicado em 04/12/2026 |
+| `sql/006_usuario_scraper.sql` | Usuário `scraper_bot`, com só o que a coleta usa (veja "Um usuário para cada função") | pendente |
 
 ## Variáveis
 
 | Variável | Uso |
 | --- | --- |
 | `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` | Usados pelo `docker compose` para criar o banco local. |
-| `DATABASE_URL` | Conexão privada do PostgreSQL, compartilhada por scraper e web. |
+| `DATABASE_URL` | Conexão do scraper (no Supabase, com o usuário `scraper_bot`). Fora da Vercel, a web a usa quando falta a `PANEL_DATABASE_URL`. |
+| `ADMIN_DATABASE_URL` | Opcional: conexão com o usuário administrador, só para `python -m interfaces.banco --importar-json` (importar endereços). Deixe comentada no dia a dia. |
 | `PERSISTENCIA` | `postgres` (padrão) guarda estado e histórico; `memoria` é explicitamente temporário. |
 | `FONTE_PRODUTOS` | `json` (padrão) lê `produtos.json`; `postgres` lê endereços ativos de `produtos_monitorados`. |
 | `EVENTOS_TRANSPORTE` | `console` (padrão seguro), `redis` ou `postgres`. Independente da fonte e da persistência. |
 | `REDIS_URL` | Obrigatória com transporte Redis; também usada pelo notifier. |
-| `PANEL_DATABASE_URL` | Opcional, recomendada: conexão só-leitura da web (veja "Usuário só-leitura do painel"). Sem ela, a web usa a `DATABASE_URL`. |
+| `PANEL_DATABASE_URL` | Conexão só-leitura da web (veja "Um usuário para cada função"). **Obrigatória na Vercel**: lá, sem ela, o painel mostra a tela de falha e o log diz `SEM_PANEL_DATABASE_URL`, em vez de usar a `DATABASE_URL`. No computador, sem ela, a web usa a `DATABASE_URL`. |
 | `DATABASE_CA` | Só a web, onde não há o arquivo do certificado (Vercel): o conteúdo do certificado (CA) do banco. Localmente, use `sslrootcert` na URL. |
-| `CATALOG_SOURCE` | `postgres` ou `json`. Sem valor, a web escolhe PostgreSQL se houver `DATABASE_URL`. |
+| `CATALOG_SOURCE` | `postgres` ou `json`. **Na Vercel, precisa ser `postgres`** (sem ela, o log diz `SEM_CATALOG_SOURCE`). No computador, sem valor, a web escolhe PostgreSQL se houver `DATABASE_URL`. |
 | `SCRAPER_PYTHON` | Só os testes da web: o Python do scraper, usado para gravar dados de teste. O painel em si lê o banco pelo driver `pg`. |
 | `PRODUCTS_FILE` | Caminho opcional do JSON da web. O scraper usa `--produtos`. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Só o notifier; desnecessários para testar armazenamento. |
@@ -164,22 +167,36 @@ ambiente (ou em `services/web/.env.local`, para a web) têm prioridade. Execute 
 dentro de `services/web/` e o notifier dentro de `services/notifier/`. Reinicie os
 serviços após mudar a configuração.
 
-## Usuário só-leitura do painel
+## Um usuário para cada função
 
-A web só lê `ofertas` e `historico_precos`. Por padrão ela usa a `DATABASE_URL`
-do scraper, que pode escrever, e se protege só com uma opção de sessão. Para que
-o próprio banco recuse qualquer escrita vinda do painel:
+Cada parte do bot entra no banco com um usuário próprio, que só pode o que ela faz.
+Se uma senha vazar, o estrago fica limitado ao que aquele usuário pode.
 
-1. Rode `sql/003_painel_somente_leitura.sql` uma vez (no SQL Editor do Supabase),
-   trocando `TROQUE_ESTA_SENHA` por uma senha forte, só com letras e números.
-2. No `.env` da raiz, acrescente `PANEL_DATABASE_URL`, igual à `DATABASE_URL` mas
-   com o usuário e a senha novos. No Supabase, pelo Session pooler, o usuário é
-   `painel_leitura.<id do projeto>` (o mesmo sufixo que aparece em `postgres.<id>`).
-3. Reinicie a web.
+| Usuário | Quem usa | Pode | Script |
+| --- | --- | --- | --- |
+| `postgres` (administrador) | Só migrações, no SQL Editor, e a importação de endereços (`ADMIN_DATABASE_URL`) | Tudo | — |
+| `scraper_bot` | Scraper (`DATABASE_URL`) | Ler endereços e categorias; ler e gravar ofertas, referências e histórico; pôr avisos na fila (sem ler a fila) | `sql/006_usuario_scraper.sql` |
+| `painel_leitura` | Painel (`PANEL_DATABASE_URL`) | Só ler ofertas e histórico; o banco recusa qualquer escrita, mesmo com o "só leitura" da sessão desligado | `sql/003_painel_somente_leitura.sql` |
 
-O usuário só tem `SELECT` nessas duas tabelas e não enxerga as demais. Mesmo
-desligando o modo só-leitura da sessão, `INSERT`, `UPDATE` e `DELETE` são
-recusados por falta de permissão.
+O teste `services/scraper/tests/test_permissoes.py` prova isso num banco descartável:
+cada usuário faz o que pode (o scraper roda uma coleta inteira) e é recusado no que
+não pode (ler a fila, apagar tabelas, escrever pelo painel).
+
+**As senhas não ficam no projeto.** Os scripts criam o usuário sem senha. Para criar
+(ou trocar) a senha, no SQL Editor do Supabase:
+
+1. Rode o script do usuário (`003` ou `006`) uma vez.
+2. Num comando separado, que não é salvo em lugar nenhum, defina a senha (forte, só
+   letras e números): `ALTER ROLE scraper_bot PASSWORD 'a senha';`
+3. Pelo Session pooler do Supabase, o usuário fica `<usuário>.<id do projeto>` (o
+   mesmo sufixo de `postgres.<id>`). Atualize a URL correspondente:
+   - `scraper_bot`: `DATABASE_URL` no `.env` da raiz; depois reinicie o bot e confira
+     com `python -m interfaces.banco` (a fila de avisos aparece "sem permissão de
+     leitura", o que é esperado);
+   - `painel_leitura`: `PANEL_DATABASE_URL` no `.env` e na Vercel (sem `sslrootcert`),
+     e faça um Redeploy.
+
+Para desfazer, volte a URL antiga; os usuários podem continuar existindo.
 
 ## Executar sem enviar notificações
 

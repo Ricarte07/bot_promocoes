@@ -20,6 +20,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	neturl "net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -77,7 +78,8 @@ func main() {
 
 	cliente, err := conectarRedis(ctx, cfg.redisURL)
 	if err != nil {
-		log.Error("não conectei ao Redis", "url", cfg.redisURL, "erro", err)
+		// Nunca a URL: num servidor ela tem a senha do Redis.
+		log.Error("não conectei ao Redis", "erro", erroRedisSemSegredos(err, cfg.redisURL))
 		os.Exit(1)
 	}
 	defer cliente.Close()
@@ -149,6 +151,28 @@ func conectarRedis(ctx context.Context, url string) (*redis.Client, error) {
 		return nil, err
 	}
 	return cliente, nil
+}
+
+// erroRedisSemSegredos descreve a falha de conexão sem a URL nem a senha do Redis:
+// os erros de leitura de URL (net/url) repetem a URL inteira, com a senha junto.
+func erroRedisSemSegredos(err error, url string) string {
+	var erroURL *neturl.Error
+	if errors.As(err, &erroURL) {
+		return "URL do Redis inválida (confira REDIS_URL)"
+	}
+	mensagem := err.Error()
+	segredos := []string{url}
+	if u, e := neturl.Parse(url); e == nil && u.User != nil {
+		if senha, ok := u.User.Password(); ok {
+			segredos = append(segredos, senha)
+		}
+	}
+	for _, segredo := range segredos {
+		if segredo != "" {
+			mensagem = strings.ReplaceAll(mensagem, segredo, "***")
+		}
+	}
+	return mensagem
 }
 
 func enviarTeste(ctx context.Context, notificador application.Notificador) error {

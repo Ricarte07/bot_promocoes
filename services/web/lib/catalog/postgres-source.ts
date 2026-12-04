@@ -1,7 +1,8 @@
 import { Client, type ClientConfig } from 'pg';
 import { mapProduct } from './map-product';
 import type { Row } from './map-product';
-import { inStage, ReadFailure } from './read-failure';
+import { inStage } from './read-failure';
+import { panelDatabaseUrl } from './settings';
 import type { DiscountOrigin, Product } from './types';
 
 const ORIGINS: DiscountOrigin[] = ['referencia', 'menor_30_dias', 'preco_de_loja'];
@@ -43,7 +44,7 @@ export function connectionConfig(url: string): ClientConfig {
   const host = parsed.hostname.replace(/^\[|\]$/g, '');
   if (!host) throw new Error('A URL do PostgreSQL precisa informar o host');
   if ([...parsed.searchParams.keys()].some((name) => !ALLOWED_PARAMS.includes(name))) {
-  throw new Error('A URL do PostgreSQL tem parâmetro não permitido');
+    throw new Error('A URL do PostgreSQL tem parâmetro não permitido');
   }
   const remote = !LOCAL_HOSTS.includes(host);
   const sslmode = parsed.searchParams.get('sslmode');
@@ -136,12 +137,7 @@ export type DatabaseClient = {
 export async function readPostgresProducts(
   createClient: (config: ClientConfig) => DatabaseClient = (config) => new Client(config),
 ): Promise<Product[]> {
-  // PANEL_DATABASE_URL: usuário só-leitura próprio do painel (sql/003_painel_somente_leitura.sql).
-  const url = process.env.PANEL_DATABASE_URL || process.env.DATABASE_URL;
-  const client = await inStage('configurar', () => {
-    if (!url) throw new ReadFailure('configurar', 'SEM_URL');
-    return createClient(connectionConfig(url));
-  });
+  const client = await inStage('configurar', () => createClient(connectionConfig(panelDatabaseUrl())));
   await inStage('conectar', () => client.connect());
   try {
     // Ofertas e histórico saem da mesma "foto" do banco: se o bot gravar um preço entre
