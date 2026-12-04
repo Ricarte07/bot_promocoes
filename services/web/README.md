@@ -25,7 +25,8 @@ O servidor Next.js lê o banco direto, com o driver `pg` do Node: não precisa d
 
 ```dotenv
 CATALOG_SOURCE=postgres
-# Usuário só-leitura do painel (sql/003_painel_somente_leitura.sql). Sem ela, usa DATABASE_URL.
+# Usuário só-leitura do painel (sql/003_painel_somente_leitura.sql). Obrigatória na Vercel;
+# no computador, sem ela, usa DATABASE_URL.
 PANEL_DATABASE_URL=postgresql://painel_leitura.ID_DO_PROJETO:SENHA@HOST:5432/postgres?sslmode=verify-full&sslrootcert=/caminho/absoluto/supabase-ca.crt
 ```
 

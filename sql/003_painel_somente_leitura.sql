@@ -1,16 +1,24 @@
--- Opcional, recomendado: usuário só-leitura para o painel web.
+-- Usuário só-leitura para o painel web (painel_leitura).
 --
--- Hoje o painel usa a DATABASE_URL do scraper, que pode escrever no banco; o
--- "só leitura" dele é só uma opção da sessão. Com este usuário, o banco recusa
--- qualquer escrita vinda do painel, mesmo que alguém desligue essa opção.
+-- Com este usuário, o banco recusa qualquer escrita vinda do painel, mesmo que alguém
+-- desligue a opção de "só leitura" da sessão. Ele lê só ofertas e histórico de preços.
 --
--- Rode uma vez no SQL Editor do Supabase (ou no psql do Postgres local),
--- trocando TROQUE_ESTA_SENHA por uma senha forte, só com letras e números.
--- Depois, no .env da raiz, aponte PANEL_DATABASE_URL para este usuário (no
--- Supabase, pelo Session pooler o usuário fica painel_leitura.<id do projeto>).
+-- Como aplicar (no SQL Editor do Supabase, ou no psql do Postgres local):
+--   1. Rode este arquivo inteiro. Ele não tem senha e pode rodar de novo sem erro
+--      no usuário (as políticas, sim, só podem ser criadas uma vez).
+--   2. Num comando SEPARADO, que nunca é salvo no projeto, defina a senha
+--      (forte, só letras e números):
+--          ALTER ROLE painel_leitura PASSWORD 'a senha';
+--   3. Aponte a PANEL_DATABASE_URL (no .env da raiz e na Vercel) para este usuário. No
+--      Supabase, pelo Session pooler, o usuário fica painel_leitura.<id do projeto>.
 BEGIN;
 
-CREATE ROLE painel_leitura LOGIN PASSWORD 'TROQUE_ESTA_SENHA';
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'painel_leitura') THEN
+        CREATE ROLE painel_leitura LOGIN;
+    END IF;
+END $$;
 ALTER ROLE painel_leitura SET default_transaction_read_only = on;
 
 GRANT USAGE ON SCHEMA public TO painel_leitura;

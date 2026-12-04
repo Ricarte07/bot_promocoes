@@ -3,6 +3,7 @@ import { loadProjectEnv } from './catalog/env';
 import { readJsonProducts } from './catalog/json-source';
 import { readPostgresProducts } from './catalog/postgres-source';
 import { errorCode, inStage, ReadFailure } from './catalog/read-failure';
+import { catalogSource } from './catalog/settings';
 import type { Catalog, Product } from './catalog/types';
 
 export type { Catalog, Product, Observation } from './catalog/types';
@@ -42,9 +43,7 @@ export async function getCatalog(): Promise<Catalog> {
   let source: Catalog['source'] = 'postgres';
   try {
     await inStage('configurar', loadProjectEnv);
-    const configured = process.env.CATALOG_SOURCE || (process.env.DATABASE_URL ? 'postgres' : 'json');
-    source = configured === 'json' ? 'json' : 'postgres';
-    if (!['json', 'postgres'].includes(configured)) throw new ReadFailure('configurar', 'CATALOG_SOURCE');
+    source = catalogSource();
     const products = await productSources[source]();
     const ms = Math.round(performance.now() - started);
     logRead({ id, fonte: source, resultado: 'ok', produtos: products.length, ms });

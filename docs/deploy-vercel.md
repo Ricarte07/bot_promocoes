@@ -36,7 +36,8 @@ publica só o painel.
    Se a linha do `.env` da raiz tiver `&sslrootcert=...`, apague esse trecho: o arquivo
    não existe na Vercel. Cole direto na Vercel, sem mandar a senha por chat ou e-mail.
    Cadastre a `DATABASE_CA` antes de publicar a versão que verifica o certificado, senão
-   o painel não conecta.
+   o painel não conecta. As três são obrigatórias: na Vercel o painel não usa a
+   `DATABASE_URL` nem lê o arquivo JSON, mesmo que estejam cadastrados.
 5. Clique em **Deploy**. Leva uns 2 minutos.
 6. Depois do primeiro deploy, em **Settings → Functions → Function Region**, escolha
    **São Paulo, Brazil (gru1)**: o banco está em São Paulo, e com a função lá cada
@@ -46,9 +47,17 @@ publica só o painel.
 
 - Abra o endereço que a Vercel mostrar (algo como `bot-promocoes.vercel.app`).
 - O cartão "Promoções do bot" deve mostrar o mesmo número do painel local.
-- Se aparecer "Não foi possível carregar os produtos", confira a `PANEL_DATABASE_URL`
-  (usuário `painel_leitura.<id>`, senha, sem `sslrootcert`) e a `DATABASE_CA`, e veja o erro em
-  **Deployments → (o deploy) → Logs**.
+- Se aparecer "Não foi possível carregar agora", anote o código da falha que aparece
+  embaixo e procure-o em **Logs** (filtre por `catalogo`). A linha diz em que etapa a
+  leitura parou e o código do erro, sem senha nem endereço:
+  - `etapa: configurar`, código `SEM_PANEL_DATABASE_URL` ou `SEM_CATALOG_SOURCE`: falta a
+    variável na Vercel;
+  - `etapa: conectar`, código `SELF_SIGNED_CERT_IN_CHAIN`: a `DATABASE_CA` está faltando
+    ou incompleta;
+  - `etapa: conectar`, código `28P01`: senha errada na `PANEL_DATABASE_URL`;
+  - `etapa: conectar`, código `XX000`: o projeto do Supabase está pausado.
+- As variáveis do tipo *Secret* não mostram o valor depois de salvas: na dúvida, cole de
+  novo e faça *Redeploy*. Variável nova ou alterada só vale depois de um *Redeploy*.
 
 ## Depois de publicado
 

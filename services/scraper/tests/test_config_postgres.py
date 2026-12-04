@@ -55,3 +55,25 @@ def test_conexao_liga_o_keepalive(monkeypatch):
     assert recebido['keepalives'] == 1
     assert recebido['keepalives_idle'] <= 60
     assert recebido['keepalives_interval'] <= 30
+
+
+@pytest.mark.parametrize('sslmode', ['disable', 'prefer', 'require', 'verify-ca'])
+def test_conexao_remota_so_aceita_verify_full(sslmode):
+    # require e verify-ca criptografam, mas não conferem se o servidor é mesmo o Supabase.
+    with pytest.raises(ValueError, match='verify-full'):
+        conectar(f'postgresql://usuario:senha@db.exemplo.com/postgres?sslmode={sslmode}')
+
+
+def test_conexao_sem_host_e_recusada():
+    with pytest.raises(ValueError, match='host'):
+        conectar('postgresql://usuario:senha@/postgres')
+
+
+def test_conexao_remota_sem_sslmode_usa_verify_full_e_local_fica_como_esta(monkeypatch):
+    import psycopg
+    recebido = []
+    monkeypatch.setattr(psycopg, 'connect', lambda **opcoes: recebido.append(opcoes))
+    conectar('postgresql://usuario:senha@db.exemplo.com/postgres')
+    conectar('postgresql://usuario:senha@127.0.0.1/postgres?sslmode=disable')
+    assert recebido[0]['sslmode'] == 'verify-full'
+    assert recebido[1]['sslmode'] == 'disable'
