@@ -131,7 +131,7 @@ Documentação: [conexões](https://supabase.com/docs/guides/database/connecting
 ## Migrações
 
 Bancos criados com um `sql/schema.sql` antigo recebem as mudanças por estes scripts,
-na ordem, cada um uma vez. O `schema.sql` atual já inclui todos eles, menos os usuários (`003` e `006`), que
+na ordem, cada um uma vez. O `schema.sql` atual já inclui todos eles, menos os usuários (`003`, `006` e `007`), que
 dependem de onde o banco roda e têm a senha definida à parte.
 
 | Script | O que faz | No Supabase oficial |
@@ -142,6 +142,7 @@ dependem de onde o banco roda e têm a senha definida à parte.
 | `sql/004_origem_do_desconto.sql` | Colunas `base_desconto` e `desconto_percentual` | aplicado |
 | `sql/005_categorias.sql` | Tabela `categorias` (a lista do menu do Telegram) e coluna `categoria` em `ofertas` e `produtos_monitorados` | aplicado em 04/12/2026 |
 | `sql/006_usuario_scraper.sql` | Usuário `scraper_bot`, com só o que a coleta usa (veja "Um usuário para cada função") | pendente |
+| `sql/007_usuario_notifier.sql` | Usuário `notifier_bot`, que lê e marca os avisos de `eventos_pendentes` (`NOTIFIER_FONTE=postgres`) | pendente |
 
 ## Variáveis
 
@@ -176,6 +177,7 @@ Se uma senha vazar, o estrago fica limitado ao que aquele usuário pode.
 | --- | --- | --- | --- |
 | `postgres` (administrador) | Só migrações, no SQL Editor, e a importação de endereços (`ADMIN_DATABASE_URL`) | Tudo | — |
 | `scraper_bot` | Scraper (`DATABASE_URL`) | Ler endereços e categorias; ler e gravar ofertas, referências e histórico; pôr avisos na fila (sem ler a fila) | `sql/006_usuario_scraper.sql` |
+| `notifier_bot` | Notifier com `NOTIFIER_FONTE=postgres` (`NOTIFIER_DATABASE_URL`) | Só ler e atualizar `eventos_pendentes` (reservar, marcar como enviado, guardar o erro); não cria nem apaga avisos e não vê as outras tabelas | `sql/007_usuario_notifier.sql` |
 | `painel_leitura` | Painel (`PANEL_DATABASE_URL`) | Só ler ofertas e histórico; o banco recusa qualquer escrita, mesmo com o "só leitura" da sessão desligado | `sql/003_painel_somente_leitura.sql` |
 
 O teste `services/scraper/tests/test_permissoes.py` prova isso num banco descartável:

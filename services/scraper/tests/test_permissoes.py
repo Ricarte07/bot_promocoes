@@ -1,8 +1,8 @@
-"""Cada usuário do banco só faz o que a função dele precisa (sql/003 e sql/006).
+"""Cada usuário do banco só faz o que a função dele precisa (sql/003, sql/006 e sql/007).
 
 Integração real, opt-in, como test_postgres.py: TEST_DATABASE_URL deve apontar a um
 banco *_test com um usuário que cria bancos e usuários (o do Docker local e o do CI
-podem). Os usuários painel_leitura e scraper_bot valem para o servidor inteiro, então
+podem). Os usuários painel_leitura, scraper_bot e notifier_bot valem para o servidor inteiro, então
 o teste só define senhas aleatórias para eles; os bancos de nome aleatório são apagados.
 """
 
@@ -43,9 +43,10 @@ def usuarios():
         dono = make_conninfo(url, dbname=nome)
         try:
             with psycopg.connect(dono, autocommit=True) as c:
-                for arquivo in ('schema.sql', '003_painel_somente_leitura.sql', '006_usuario_scraper.sql'):
+                for arquivo in ('schema.sql', '003_painel_somente_leitura.sql', '006_usuario_scraper.sql',
+                                '007_usuario_notifier.sql'):
                     c.execute((SQL / arquivo).read_text(encoding='utf-8'))
-                senhas = {papel: secrets.token_hex(16) for papel in ('painel_leitura', 'scraper_bot')}
+                senhas = {papel: secrets.token_hex(16) for papel in ('painel_leitura', 'scraper_bot', 'notifier_bot')}
                 for papel, senha in senhas.items():
                     c.execute(sql.SQL('ALTER ROLE {} PASSWORD {}').format(
                         sql.Identifier(papel), sql.Literal(senha)))
@@ -134,3 +135,48 @@ def test_verificacao_do_banco_funciona_com_o_scraper_bot(usuarios, monkeypatch, 
     monkeypatch.setenv('ADMIN_DATABASE_URL', usuarios['dono'])
     banco.main()
     assert 'produtos_monitorados:' in capsys.readouterr().out
+
+
+# Mesma reserva do consumidor Go (services/notifier/internal/infrastructure/queue/postgres.go).
+RESERVAR = """
+UPDATE public.eventos_pendentes AS e
+   SET reserva_token = gen_random_uuid(), reservado_ate = now() + interval '2 minutes'
+  FROM (SELECT id FROM public.eventos_pendentes
+         WHERE enviado_em IS NULL AND disponivel_em <= now()
+           AND (reservado_ate IS NULL OR reservado_ate < now())
+         ORDER BY disponivel_em, id LIMIT 10
+           FOR UPDATE SKIP LOCKED) AS livres
+ WHERE e.id = livres.id
+RETURNING e.id, e.reserva_token"""
+
+
+def test_notifier_reserva_adia_e_marca_os_avisos(usuarios):
+    with conectar(usuarios['scraper_bot']) as c:
+        coletar(c, [preco('1', '100')])
+        assert coletar(c, [preco('1', '70')]) == 1
+    with conectar(usuarios['notifier_bot']) as c:
+        reservados = c.execute(RESERVAR).fetchall()
+        assert len(reservados) == 1
+        aviso, token = reservados[0]['id'], reservados[0]['reserva_token']
+        # Falha no envio: volta para a fila mais tarde, com o erro guardado.
+        assert c.execute(
+            "UPDATE public.eventos_pendentes SET tentativas = tentativas + 1, ultimo_erro = 'x', "
+            "disponivel_em = now() + make_interval(secs => 60), reservado_ate = NULL, reserva_token = NULL "
+            "WHERE id = %s AND reserva_token = %s", (aviso, token)).rowcount == 1
+        c.execute("UPDATE public.eventos_pendentes SET disponivel_em = now() WHERE id = %s", (aviso,))
+        token = c.execute(RESERVAR).fetchone()['reserva_token']
+        assert c.execute('UPDATE public.eventos_pendentes SET enviado_em = now() '
+                         'WHERE id = %s AND reserva_token = %s', (aviso, token)).rowcount == 1
+        assert c.execute(RESERVAR).fetchall() == []
+
+
+def test_notifier_nao_cria_nem_apaga_avisos_nem_mexe_no_resto(usuarios):
+    with conectar(usuarios['notifier_bot']) as c:
+        negado(c, "INSERT INTO public.eventos_pendentes (payload) VALUES ('{}')")
+        negado(c, 'DELETE FROM public.eventos_pendentes')
+        negado(c, 'TRUNCATE public.eventos_pendentes')
+        negado(c, 'SELECT * FROM public.ofertas')
+        negado(c, 'SELECT * FROM public.historico_precos')
+        negado(c, 'SELECT * FROM public.produtos_monitorados')
+        negado(c, 'DROP TABLE public.eventos_pendentes')
+        negado(c, 'CREATE TABLE public.intrusa (id int)')
