@@ -19,7 +19,7 @@ import logging
 import time
 from abc import abstractmethod
 from dataclasses import dataclass, replace
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 import requests
 
@@ -62,8 +62,8 @@ class ColetorDeListagem(ColetorDePrecos):
         self._esperar = esperar
         self._primeira_requisicao = True
 
-    def coletar(self) -> list[ObservacaoDeProduto]:
-        coletados: list[ObservacaoDeProduto] = []
+    def iterar(self) -> Iterator[ObservacaoDeProduto]:
+        """Entrega os produtos de cada página assim que ela é lida e conferida."""
         self._primeira_requisicao = True
 
         for listagem in self.listagens:
@@ -80,12 +80,10 @@ class ColetorDeListagem(ColetorDePrecos):
                 pagina = self._coletar_pagina(url)
                 if pagina is None:
                     break
-                coletados.extend(_com_categoria(self.converter_pagina(pagina), listagem.categoria))
+                yield from _com_categoria(self.converter_pagina(pagina), listagem.categoria)
                 if not pagina.tem_proxima:
                     break
                 numero += 1
-
-        return coletados
 
     # --- passos que cada loja define ou ajusta -----------------------------
 

@@ -15,7 +15,7 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from application.portas import PrecoColetado
+from application.portas import ColetorDePrecos, PrecoColetado
 from application.processar_coleta import ProcessarColeta
 from domain.cupom import Cupom
 from domain.preco import Preco
@@ -55,7 +55,7 @@ def item(valor='100', cupom=None, preco_de=None, produto_id='descoberto'):
 
 
 def coletar(c, observacoes, publicador=None):
-    class Coletor:
+    class Coletor(ColetorDePrecos):
         def coletar(self):
             return observacoes
     return ProcessarColeta(Coletor(), OfertaRepositorioPostgres(c),
@@ -114,7 +114,7 @@ def test_fonte_categoria_e_produtos_descobertos_individuais(banco):
         c.execute("INSERT INTO public.produtos_monitorados (loja,url,tipo,paginas) VALUES ('kabum','https://www.kabum.com.br/hardware','listagem',2)")
         fonte = FonteDeProdutosPostgres(c)
         assert fonte.listar()[0].paginas == 2
-        class Listagem:
+        class Listagem(ColetorDePrecos):
             def coletar(self):
                 return [item(produto_id='1'), item(produto_id='2')]
         fabricas = {('kabum', 'listagem'): lambda _, __: Listagem()}

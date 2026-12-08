@@ -17,7 +17,7 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from application.portas import PrecoColetado, ProdutoSemEstoque
+from application.portas import ColetorDePrecos, PrecoColetado, ProdutoSemEstoque
 from application.processar_coleta import ProcessarColeta
 from domain.preco import Preco
 from infrastructure.mensageria.postgres import PublicadorPostgres
@@ -64,7 +64,7 @@ def preco(produto_id, valor):
 
 
 def coletar(c, itens):
-    class Coletor:
+    class Coletor(ColetorDePrecos):
         def coletar(self):
             return itens
     return ProcessarColeta(Coletor(), OfertaRepositorioPostgres(c), PublicadorPostgres(c)).executar()

@@ -18,7 +18,7 @@ import time
 from abc import abstractmethod
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 import requests
 
@@ -90,18 +90,14 @@ class ColetorPorUrls(ColetorDePrecos):
     def extrair(self, html: str) -> ProdutoExtraido:
         """Lê o HTML da loja e devolve o produto. Deve lançar PaginaInvalida se não conseguir."""
 
-    def coletar(self) -> list[ObservacaoDeProduto]:
-        coletados: list[ObservacaoDeProduto] = []
-
+    def iterar(self) -> Iterator[ObservacaoDeProduto]:
         for posicao, url in enumerate(self.urls):
             if posicao > 0 and self._intervalo > 0:
                 self._esperar(self._intervalo)
 
             item = self._coletar_um(url)
             if item is not None:
-                coletados.append(item)
-
-        return coletados
+                yield item
 
     def _coletar_um(self, url: str) -> Optional[ObservacaoDeProduto]:
         try:
