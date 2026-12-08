@@ -22,7 +22,7 @@ O texto leva só o tipo do erro, nunca a mensagem (pode conter DSN e senha).
 Notebook desligado, em suspensão ou janela fechada: o scraper não roda, então
 não avisa. O workflow `.github/workflows/vigia.yml` roda no GitHub a cada 30 min,
 lê a hora da última coleta (`max(ofertas.atualizada_em)`) com o usuário
-só-leitura do painel e avisa quando passa de 90 min. Enquanto seguir parado,
+`vigia_leitura` (sql/007), que só lê `ofertas`, e avisa quando passa de 90 min. Enquanto seguir parado,
 repete o aviso a cada 6 h. Não guarda estado: decide só pelo atraso.
 
 ### Configurar (uma vez)
@@ -31,7 +31,7 @@ GitHub → Settings → Secrets and variables → Actions → **New repository s
 
 | Segredo | Valor |
 |---|---|
-| `VIGIA_DATABASE_URL` | a mesma `PANEL_DATABASE_URL` da Vercel (`painel_leitura`) |
+| `VIGIA_DATABASE_URL` | DSN do usuário `vigia_leitura` (rode `sql/007_usuario_vigia.sql` e defina a senha) |
 | `DATABASE_CA` | o conteúdo do certificado do Supabase (o mesmo da Vercel) |
 | `TELEGRAM_BOT_TOKEN` | token do bot |
 | `TELEGRAM_CHAT_ID` | chat que recebe o alerta |

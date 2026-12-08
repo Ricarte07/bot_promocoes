@@ -3,7 +3,7 @@
 O scraper não consegue avisar que parou se o notebook desligou ou a janela foi
 fechada. Este vigia roda FORA da máquina do bot (GitHub Actions, a cada 30 min:
 .github/workflows/vigia.yml), lê a hora da última coleta no banco com o usuário
-só-leitura do painel e avisa quando ela fica velha.
+só-leitura vigia_leitura e avisa quando ela fica velha.
 
 Não guarda estado entre execuções. Avisa quando o atraso acaba de passar do
 limite e, se continuar parado, de novo a cada VIGIA_LEMBRETE_HORAS:
@@ -14,7 +14,7 @@ com a janela igual ao intervalo entre execuções. Se o GitHub atrasar ou pular
 uma execução, no pior caso um aviso sai repetido ou fica para o próximo lembrete.
 
 Variáveis:
-    VIGIA_DATABASE_URL     DSN só-leitura (painel_leitura); sem ela, PANEL_DATABASE_URL
+    VIGIA_DATABASE_URL     DSN só-leitura (vigia_leitura, sql/007); sem ela, PANEL_DATABASE_URL
     DATABASE_CA            conteúdo do certificado do Supabase (como na Vercel), opcional
                            se a DSN já tiver sslrootcert com um caminho válido
     TELEGRAM_BOT_TOKEN     e TELEGRAM_ALERTA_CHAT_ID (ou TELEGRAM_CHAT_ID)
