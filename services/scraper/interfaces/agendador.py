@@ -10,7 +10,7 @@ Uso, dentro de services/scraper com o .venv ativo:
     python -m interfaces.agendador --uma-vez --limite-urls 3   # rodada curta, para testar
 
 PERSISTENCIA escolhe postgres ou memoria; FONTE_PRODUTOS escolhe json ou postgres.
-EVENTOS_TRANSPORTE escolhe console, redis ou postgres (fila ainda sem consumidor Go).
+EVENTOS_TRANSPORTE escolhe console, redis ou postgres (o notifier lê com NOTIFIER_FONTE=postgres).
 Quando EVENTOS_TRANSPORTE=redis, REDIS_URL configura a publicação no Redis.
 SCRAPER_INTERVALO_MINUTOS define o intervalo entre rodadas (padrão 15);
 --intervalo-minutos tem prioridade sobre ela.

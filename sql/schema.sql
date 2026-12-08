@@ -74,7 +74,7 @@ CREATE TABLE public.historico_precos (
     CHECK (cupom_codigo IS NOT NULL OR cupom_desconto_percentual IS NULL)
 );
 CREATE INDEX historico_produto_data_idx ON public.historico_precos (loja, produto_id, coletado_em, id);
--- Outbox: o aviso é gravado junto da oferta; ainda não há consumidor Go desta fila.
+-- Outbox: o aviso é gravado junto da oferta; o notifier lê esta fila com NOTIFIER_FONTE=postgres.
 CREATE TABLE public.eventos_pendentes (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
