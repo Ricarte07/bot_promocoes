@@ -9,7 +9,7 @@ rodadas; o resto do código recebe as peças prontas pelo construtor.
 import logging
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from application.conferencia import JaConfirmado, ReaproveitarSeNaoMudou, nada_confirmado
 from application.portas import (
@@ -17,7 +17,7 @@ from application.portas import (
     TIPO_PRODUTO,
     ColetorDePrecos,
     FonteDeProdutosMonitorados,
-    PrecoColetado,
+    ObservacaoDeProduto,
     ProdutoMonitorado,
     PublicadorDeEventos,
 )
@@ -67,11 +67,9 @@ class ColetorComposto(ColetorDePrecos):
     def __init__(self, coletores: list[ColetorDePrecos]):
         self.coletores = coletores
 
-    def coletar(self) -> list[PrecoColetado]:
-        itens: list[PrecoColetado] = []
+    def iterar(self) -> Iterator[ObservacaoDeProduto]:
         for coletor in self.coletores:
-            itens.extend(coletor.coletar())
-        return itens
+            yield from coletor.iterar()
 
 
 def montar_coletor(
