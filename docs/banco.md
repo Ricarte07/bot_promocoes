@@ -12,12 +12,12 @@ e quem escolhe é a `DATABASE_URL` do `.env`.
 
 | Banco | Onde | Para quê | Eventos |
 | --- | --- | --- | --- |
-| **Oficial** | Supabase (projeto "Promo Bufos", São Paulo), desde 24/11/2026 | O bot "de verdade", ligado ao Telegram, e o painel publicado | `redis` |
+| **Oficial** | Supabase (projeto "Promo Bufos", São Paulo), desde 24/11/2026 | O bot "de verdade", ligado ao Telegram, e o painel publicado | `redis` ou `postgres` (veja "Trocar o Redis pela fila no Postgres") |
 | **Local** | Postgres no Docker, no notebook | Base dos testes automáticos e cópia de reserva de antes da migração | `console` |
 | **Testes automáticos** | Bancos descartáveis criados a partir do local (`TEST_DATABASE_URL`) | `pytest` e testes da web; o CI usa um container próprio | — |
 
-**Regra:** só um bot grava no banco oficial e só ele roda com `--eventos redis` (que
-leva ao Telegram). Cada banco tem a própria memória; dois bots ligados ao Telegram
+**Regra:** só um bot grava no banco oficial e só ele roda com `--eventos redis` ou
+`--eventos postgres` (os dois levam ao Telegram). Cada banco tem a própria memória; dois bots ligados ao Telegram
 mandariam a mesma promoção duas vezes. O painel publicado lê o oficial com um usuário
 só-leitura (veja "Um usuário para cada função").
 
@@ -285,10 +285,13 @@ python -m interfaces.agendador --eventos redis --uma-vez
 python -m interfaces.agendador --eventos postgres --persistencia postgres --uma-vez
 ```
 
-Redis é a única fila que o notifier consome: suba-o com `docker compose up -d redis`
-e rode o notifier conforme o README dele. `console` não envia nada; `postgres` só
-grava avisos em `eventos_pendentes` (enfileirado, não enviado) e exige persistência
-PostgreSQL, na mesma transação da oferta.
+`console` não envia nada. `redis` publica no stream `promocoes`. `postgres` grava o
+aviso em `eventos_pendentes`, na mesma transação da oferta, e exige persistência
+PostgreSQL. O notifier lê de um ou de outro conforme `NOTIFIER_FONTE` (`redis`, o
+padrão, ou `postgres`), e as duas pontas precisam bater: com uma em `redis` e a outra
+em `postgres`, nenhuma promoção chega ao Telegram (os avisos ficam guardados, sem se
+perder). O `iniciar-bot.ps1` escolhe as duas numa variável só, `$fila`. O notifier
+usa o Redis nas duas fontes, para não repetir promoções.
 
 A referência inicial, o preço final anterior e `em_promocao` são recuperados antes
 de cada coleta; carregar o banco não gera evento. O bloqueio por produto também
@@ -323,23 +326,68 @@ O teste da web grava um produto pelo caso de uso Python num banco descartável e
 confere a leitura pelo painel. O CI (`.github/workflows/ci.yml`) roda tudo isso
 num Postgres próprio a cada PR.
 
-## O que falta para substituir o Redis
+## Trocar o Redis pela fila no Postgres
 
-Falta um adaptador no notifier que leia `eventos_pendentes` e reutilize o JSON de
-`payload` (contrato de `docs/evento-promocao.md`). Plano, **não implementado**:
+Com `--eventos redis`, o aviso é publicado no Redis no meio da transação da oferta: se
+o commit falhar depois, sai no Telegram uma promoção que não ficou no banco. Com
+`--eventos postgres`, oferta, histórico e aviso são gravados juntos ou nada é gravado,
+e o notifier lê a tabela (`services/notifier/internal/infrastructure/queue/postgres.go`):
 
-1. Numa transação curta, selecionar avisos não enviados, disponíveis e sem reserva
-   válida com `FOR UPDATE SKIP LOCKED`; atualizar `reservado_ate`, `reserva_token`
-   único e incrementar `tentativas`. Commit antes da chamada ao Telegram.
-2. Enviar fora da transação, com reserva de validade limitada, para dois processos
-   não pegarem o mesmo aviso.
-3. Após sucesso, atualizar `enviado_em` só se o token da reserva ainda for seu. Após
-   falha, registrar erro sanitizado e definir `disponivel_em` com espera crescente;
-   liberar a reserva. Limitar tentativas.
-4. Recuperar reservas expiradas após quedas e testar concorrência, falha de rede,
-   timeouts e reinício antes de desligar o Redis.
+1. Reserva até 10 avisos disponíveis numa consulta só (`FOR UPDATE SKIP LOCKED`), com
+   um `reserva_token` novo, por 2 minutos. A transação termina antes do envio.
+2. Envia pelo mesmo caminho do Redis: anti-repetição e Telegram.
+3. Marca `enviado_em` só se o token da reserva ainda for dele.
+4. Se o envio falhar: soma `tentativas`, guarda `ultimo_erro` e devolve o aviso para
+   daqui a 1 minuto. Não há limite de tentativas nem espera crescente.
+5. Aviso fora do contrato: guarda o motivo, preenche `enviado_em` e segue.
+6. Fila vazia: espera 5 s. Banco fora: tenta de novo a cada 1 s, sem derrubar o processo.
 
-A gravação de oferta + histórico + aviso só é atômica no transporte PostgreSQL.
-Redis e console não participam da transação: pode haver publicação seguida de falha
-no commit. Mesmo com a fila no banco, uma queda depois de o Telegram aceitar e antes
-da confirmação pode gerar reenvio. **Não há garantia de entrega sem duplicações.**
+O notifier entra com o usuário `notifier_bot` (`sql/007_usuario_notifier.sql`), pela
+`NOTIFIER_DATABASE_URL`, que é separada da `DATABASE_URL` do scraper.
+
+### Como trocar
+
+1. No SQL Editor do Supabase, rode `sql/007_usuario_notifier.sql` e, num comando
+   separado, `ALTER ROLE notifier_bot PASSWORD 'a senha';`.
+2. No `.env`, preencha `NOTIFIER_DATABASE_URL` com `notifier_bot.<id do projeto>`, a
+   senha nova e o mesmo host e certificado da `DATABASE_URL`. Use o caminho completo
+   no `sslrootcert`: o notifier roda em outra pasta, e um caminho relativo não seria
+   encontrado.
+3. Confira se há avisos antigos na tabela, de testes com `--eventos postgres`. Na
+   troca, o notifier mandaria todos ao grupo:
+   ```sql
+   SELECT count(*), min(criado_em) FROM public.eventos_pendentes WHERE enviado_em IS NULL;
+   ```
+   Para descartar os que não devem sair:
+   ```sql
+   UPDATE public.eventos_pendentes SET enviado_em = now(), ultimo_erro = 'descartado antes da troca'
+    WHERE enviado_em IS NULL;
+   ```
+4. Com o bot rodando no Redis, espere o stream esvaziar.
+   `docker exec promo-redis redis-cli XINFO GROUPS promocoes` deve mostrar `pending`
+   **e** `lag` em 0. O `XPENDING` sozinho não basta: ele não conta mensagens que o
+   notifier ainda não leu.
+5. Feche scraper e notifier e inicie de novo com `$fila = 'postgres'` no
+   `iniciar-bot.ps1` (ou, sem o script, `--eventos postgres` no scraper e
+   `NOTIFIER_FONTE=postgres` no `.env`).
+6. No log do notifier deve aparecer `consumindo promoções tabela=eventos_pendentes`, e
+   não pode aparecer `falha ao ler eventos_pendentes`. `permission denied` quer dizer
+   que o passo 1 faltou ou que a URL é a do `scraper_bot`. `stream=promocoes` quer dizer
+   que o notifier ainda lê o Redis.
+
+Para acompanhar a fila:
+
+```sql
+SELECT count(*) FILTER (WHERE enviado_em IS NULL)                    AS na_fila,
+       count(*) FILTER (WHERE enviado_em IS NULL AND tentativas > 0) AS falhando,
+       max(ultimo_erro) FILTER (WHERE enviado_em IS NULL)            AS erro_recente
+  FROM public.eventos_pendentes;
+```
+
+Para voltar ao Redis: feche o scraper, espere `na_fila` chegar a 0 e inicie de novo com
+`$fila = 'redis'`.
+
+A anti-repetição registra o envio logo depois de o Telegram aceitar. Se o processo cair
+entre o envio e a marcação do aviso, o aviso volta e é barrado. Só uma queda nos
+milissegundos entre o Telegram aceitar e o registro pode repetir uma mensagem: **não há
+garantia de entrega sem duplicações**, nem no Redis nem no Postgres.

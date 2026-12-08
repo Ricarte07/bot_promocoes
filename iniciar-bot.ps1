@@ -9,6 +9,13 @@ param([switch]$ComPainel)
 $ErrorActionPreference = 'Stop'
 $raiz = $PSScriptRoot
 
+# Por onde os avisos vão do scraper ao notifier: 'redis' ou 'postgres' (tabela
+# eventos_pendentes). As duas pontas saem daqui: se uma ficasse em redis e a outra
+# em postgres, nenhuma promoção chegaria ao Telegram. O valor vale mais que o
+# NOTIFIER_FONTE do .env. Antes de trocar, siga "Trocar o Redis pela fila no
+# Postgres" em docs/banco.md.
+$fila = 'postgres'
+
 if (-not (Test-Path (Join-Path $raiz '.env'))) {
     throw 'Falta o arquivo .env na raiz do projeto (copie de .env.example e preencha).'
 }
@@ -33,11 +40,11 @@ if ($LASTEXITCODE -ne 0) { throw 'O Redis não subiu. Veja: docker compose logs 
 
 Start-Process powershell -WorkingDirectory (Join-Path $raiz 'services\scraper') -ArgumentList @(
     '-NoExit', '-Command',
-    '$Host.UI.RawUI.WindowTitle = ''Bufos Promo - scraper''; .\.venv\Scripts\python -m interfaces.agendador --persistencia postgres --eventos redis'
+    ('$Host.UI.RawUI.WindowTitle = ''Bufos Promo - scraper''; .\.venv\Scripts\python -m interfaces.agendador --persistencia postgres --eventos ' + $fila)
 )
 Start-Process powershell -WorkingDirectory (Join-Path $raiz 'services\notifier') -ArgumentList @(
     '-NoExit', '-Command',
-    '$Host.UI.RawUI.WindowTitle = ''Bufos Promo - notifier''; go run ./cmd/notifier'
+    ('$Host.UI.RawUI.WindowTitle = ''Bufos Promo - notifier''; $env:NOTIFIER_FONTE = ''' + $fila + '''; go run ./cmd/notifier')
 )
 if ($ComPainel) {
     Start-Process powershell -WorkingDirectory (Join-Path $raiz 'services\web') -ArgumentList @(
