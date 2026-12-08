@@ -129,10 +129,10 @@ sys.path.insert(0,str(Path('../scraper').resolve()))
 from infrastructure.persistencia.postgres import conectar,OfertaRepositorioPostgres
 from infrastructure.mensageria.postgres import PublicadorPostgres
 from application.processar_coleta import ProcessarColeta
-from application.portas import PrecoColetado
+from application.portas import ColetorDePrecos,PrecoColetado
 from domain.preco import Preco
 from domain.cupom import Cupom
-class Coletor:
+class Coletor(ColetorDePrecos):
     def __init__(self,valor): self.valor=valor
     def coletar(self):
         return [PrecoColetado('999','kabum',Preco(Decimal(self.valor)),'Descoberto na categoria','https://www.kabum.com.br/produto/999/exemplo',Cupom('CODIGO'))]
@@ -162,9 +162,9 @@ sys.path.insert(0,str(Path('../scraper').resolve()))
 from infrastructure.persistencia.postgres import conectar,OfertaRepositorioPostgres
 from infrastructure.mensageria.postgres import PublicadorPostgres
 from application.processar_coleta import ProcessarColeta
-from application.portas import PrecoColetado
+from application.portas import ColetorDePrecos,PrecoColetado
 from domain.preco import Preco
-class Coletor:
+class Coletor(ColetorDePrecos):
     def coletar(self):
         return [PrecoColetado('999','kabum',Preco(Decimal('80')),'Descoberto na categoria','https://www.kabum.com.br/produto/999/exemplo')]
 with conectar(os.environ['DATABASE_URL']) as c:
