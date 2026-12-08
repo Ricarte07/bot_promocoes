@@ -3,7 +3,7 @@
 # bot, então avisa mesmo com o notebook desligado ou a janela do scraper fechada.
 #
 # Segredos (Settings → Secrets and variables → Actions → New repository secret):
-#   VIGIA_DATABASE_URL   a mesma PANEL_DATABASE_URL da Vercel (usuário painel_leitura)
+#   VIGIA_DATABASE_URL   DSN do usuário vigia_leitura (sql/007_usuario_vigia.sql)
 #   DATABASE_CA          o conteúdo do certificado do Supabase (o mesmo da Vercel)
 #   TELEGRAM_BOT_TOKEN   token do bot
 #   TELEGRAM_CHAT_ID     chat que recebe o alerta
