@@ -1,0 +1,58 @@
+# Vigia do bot: a cada 30 min confere no banco a hora da última coleta e avisa
+# no Telegram quando passa do limite (padrão 90 min). Roda fora do notebook do
+# bot, então avisa mesmo com o notebook desligado ou a janela do scraper fechada.
+#
+# Segredos (Settings → Secrets and variables → Actions → New repository secret):
+#   VIGIA_DATABASE_URL   a mesma PANEL_DATABASE_URL da Vercel (usuário painel_leitura)
+#   DATABASE_CA          o conteúdo do certificado do Supabase (o mesmo da Vercel)
+#   TELEGRAM_BOT_TOKEN   token do bot
+#   TELEGRAM_CHAT_ID     chat que recebe o alerta
+# Ajustes opcionais em "Variables": VIGIA_LIMITE_MINUTOS, VIGIA_LEMBRETE_HORAS.
+#
+# Teste: aba Actions → Vigia do bot → Run workflow, marcando "teste".
+# O GitHub pausa agendamentos de repositórios sem nenhum commit há 60 dias;
+# se isso acontecer, ele avisa por e-mail e basta reativar na aba Actions.
+name: Vigia do bot
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      teste:
+        description: "Mandar uma mensagem de teste com o atraso atual"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vigia
+  cancel-in-progress: false
+
+jobs:
+  vigia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: services/scraper
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: services/scraper/requirements.txt
+      - run: pip install "psycopg[binary]==3.2.13" requests
+      - name: Conferir a última coleta
+        env:
+          VIGIA_DATABASE_URL: ${{ secrets.VIGIA_DATABASE_URL }}
+          DATABASE_CA: ${{ secrets.DATABASE_CA }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALERTA_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VIGIA_LIMITE_MINUTOS: ${{ vars.VIGIA_LIMITE_MINUTOS }}
+          VIGIA_LEMBRETE_HORAS: ${{ vars.VIGIA_LEMBRETE_HORAS }}
+          VIGIA_JANELA_MINUTOS: "30"
+        run: python -m interfaces.vigia ${{ inputs.teste && '--teste' || '' }}
