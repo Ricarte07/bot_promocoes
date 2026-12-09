@@ -56,11 +56,14 @@ OneDrive. Os dados são preços públicos de loja, sem dado pessoal.
 
 ### Restaurar
 
-Num Postgres vazio (o local do Docker, por exemplo):
+A cópia é feita com o `pg_dump` 17 (a versão do Supabase), então restaure com o
+`pg_restore` 17 do próprio container de backup. Num banco vazio do Postgres local:
 
 ```powershell
-docker exec -i promo-postgres pg_restore -U promo -d promo --no-owner --clean --if-exists < ..\backups\bufos-AAAAMMDD-HHMM.dump
+docker exec promo-postgres createdb -U promo restaurado
+docker compose --profile bot run --rm --no-deps backup sh -c 'pg_restore --no-owner --no-privileges -d "postgresql://promo:$POSTGRES_PASSWORD@postgres:5432/restaurado?sslmode=disable" /backups/bufos-AAAAMMDD-HHMM.dump'
 ```
 
-No Supabase, restaure com o usuário `postgres` e a URL dele no lugar do `-U/-d`.
-Teste a restauração no banco local antes de precisar dela de verdade.
+Num banco sem os usuários do bot (`painel_leitura`, `scraper_bot`...), as políticas
+de RLS deles dão erro e o `pg_restore` termina com "errors ignored"; os dados entram
+inteiros. No Supabase, restaure com o usuário `postgres` e a URL dele.
