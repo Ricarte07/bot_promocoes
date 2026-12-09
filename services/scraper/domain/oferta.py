@@ -58,11 +58,14 @@ class Oferta:
     Se é promoção, quem decide é a cadeia de regras (domain/regras_promocao.py):
     desconto mínimo de 15% e, para o preço "de", a conferência com o menor
     preço dos últimos 30 dias. O evento sai quando a oferta entra em promoção
-    ou quando, já em promoção, o preço final cai mais um pouco. Enquanto nada
-    muda, não se repete.
+    ou quando, já em promoção, o preço final cai pelo menos QUEDA_MINIMA_NOVO_AVISO
+    por cento. Centavos a menos não repetem o aviso no Telegram.
     """
 
     REGRAS: Regra = cadeia_padrao()
+    # Já em promoção, quanto o preço final precisa cair (em %, sobre o último preço
+    # visto) para sair outro aviso. Em R$ 1.000, 1% são R$ 10.
+    QUEDA_MINIMA_NOVO_AVISO = Decimal("1")
 
     def __init__(
         self,
@@ -111,7 +114,7 @@ class Oferta:
         self.em_promocao = promocao is not None
         self.base_desconto = promocao.origem if promocao else None
         self.desconto_percentual = promocao.desconto if promocao else None
-        caiu = self.preco_final.valor < final_anterior.valor
+        caiu = self.preco_final.desconto_percentual(final_anterior) >= self.QUEDA_MINIMA_NOVO_AVISO
 
         if promocao is not None and (not estava_em_promocao or caiu):
             self._eventos.append(

@@ -32,7 +32,8 @@ Cada promoção guarda a **origem** (queda vista pelo bot, menor preço em 30 di
 da loja), que aparece no Telegram e no painel, e a **categoria** do produto (placas de
 vídeo, consoles, notebooks, PCs montados...), que vem da listagem onde ele foi visto. A
 lista de categorias fica na tabela `categorias` (ver [docs/banco.md](docs/banco.md)). O notifier não repete a mesma promoção
-(mesmo produto, preço final e cupom) por 7 dias.
+(mesmo produto, preço final e cupom) por 7 dias. Produto que já está em promoção só
+gera aviso novo se o preço final cair pelo menos 1% de uma coleta para outra.
 
 ## Estrutura
 

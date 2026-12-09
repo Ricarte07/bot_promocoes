@@ -5,6 +5,7 @@ import pytest
 from domain.cupom import Cupom
 from domain.oferta import Oferta
 from domain.preco import Preco
+from domain.regras_promocao import HistoricoRecente
 
 
 def nova_oferta():
@@ -243,6 +244,32 @@ def test_oferta_restaurada_continua_de_onde_parou():
     # Caiu mais: anuncia de novo.
     restaurada.registrar_preco(Preco(Decimal("850")), cupom=cupom, preco_de=Preco(Decimal("1200")))
     assert len(restaurada.coletar_eventos()) == 1
+
+
+def test_queda_de_centavos_nao_repete_o_aviso():
+    oferta = Oferta.restaurar(_oferta_em_promocao().estado())
+    cupom = Cupom("DEZ", Decimal("10"))
+    de = Preco(Decimal("1200"))
+
+    # Final 810,00 -> 809,91: segue em promoção, mas 9 centavos não viram aviso.
+    oferta.registrar_preco(Preco(Decimal("899.90")), cupom=cupom, preco_de=de)
+    assert oferta.em_promocao
+    assert oferta.coletar_eventos() == []
+    # Pouco menos de 1% (809,91 -> 801,90): ainda não.
+    oferta.registrar_preco(Preco(Decimal("891.00")), cupom=cupom, preco_de=de)
+    assert oferta.coletar_eventos() == []
+    # 1% ou mais sobre o último preço visto (801,90 -> 793,80): avisa.
+    oferta.registrar_preco(Preco(Decimal("882.00")), cupom=cupom, preco_de=de)
+    assert len(oferta.coletar_eventos()) == 1
+
+
+def test_entrar_em_promocao_avisa_mesmo_com_queda_pequena():
+    # A regra de 1% vale só para quem já estava em promoção.
+    oferta = Oferta("1", "kabum", Preco(Decimal("1000")))
+    oferta.registrar_preco(Preco(Decimal("999.50")), preco_de=Preco(Decimal("1300")),
+                           historico=HistoricoRecente(Preco(Decimal("999.50")), 40))
+    assert oferta.em_promocao
+    assert len(oferta.coletar_eventos()) == 1
 
 
 def test_repositorio_em_memoria_devolve_oferta_nova_a_cada_busca():
