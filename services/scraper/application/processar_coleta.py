@@ -18,7 +18,8 @@ class ProcessarColeta:
         """Processa uma rodada de coleta e retorna quantas promoções foram publicadas."""
         publicadas = 0
 
-        for item in self.coletor.coletar():
+        # iterar(): cada produto é gravado logo que é visto, não no fim da rodada.
+        for item in self.coletor.iterar():
             with self.repositorio.transacao(item.produto_id, item.loja):
                 if isinstance(item, ProdutoSemEstoque):
                     self.repositorio.remover(item.produto_id, item.loja)

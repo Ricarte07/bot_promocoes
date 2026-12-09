@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Optional
+from typing import Iterator, Optional
 
 from domain.cupom import Cupom
 from domain.eventos import PromocaoDetectada
@@ -61,10 +61,21 @@ class BancoDesatualizado(RuntimeError):
 
 
 class ColetorDePrecos(ABC):
-    """Porta de entrada: cada loja terá um adaptador em infrastructure/scrapers."""
+    """Porta de entrada: cada loja terá um adaptador em infrastructure/scrapers.
 
-    @abstractmethod
-    def coletar(self) -> list[ObservacaoDeProduto]: ...
+    iterar() entrega as observações conforme saem (por produto ou por página de
+    listagem), para a rodada gravar aos poucos em vez de esperar tudo ser
+    coletado. coletar() devolve a lista inteira de uma vez. Um adaptador precisa
+    definir pelo menos um dos dois.
+    """
+
+    def coletar(self) -> list[ObservacaoDeProduto]:
+        return list(self.iterar())
+
+    def iterar(self) -> Iterator[ObservacaoDeProduto]:
+        if type(self).coletar is ColetorDePrecos.coletar:
+            raise NotImplementedError(f"{type(self).__name__} precisa definir coletar() ou iterar()")
+        return iter(self.coletar())
 
 
 class FonteDeProdutosMonitorados(ABC):

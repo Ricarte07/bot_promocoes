@@ -24,7 +24,9 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
+from application.alerta_rodadas import AlertaDeRodadas
 from application.portas import BancoDesatualizado
+from infrastructure.mensageria.telegram import aviso_do_ambiente
 from interfaces.composicao import (
     ARQUIVO_PADRAO,
     FONTES_DE_PRODUTOS,
@@ -129,12 +131,14 @@ def executar_em_laco(
     intervalo_segundos: float,
     uma_vez: bool = False,
     esperar: Callable[[float], None] = time.sleep,
+    alerta: Optional[AlertaDeRodadas] = None,
 ) -> None:
     """Roda a rodada para sempre; uma rodada com erro não derruba o scraper.
 
     Depois de uma falha, tenta de novo em 1 minuto (ou no intervalo, se for
     menor), para não ficar meia hora parado por uma queda rápida do banco.
     Com uma_vez, o erro sobe para quem chamou encerrar com código de falha.
+    Com alerta, rodadas seguidas com erro (e a volta) são avisadas no Telegram.
     """
     while True:
         try:
@@ -148,12 +152,29 @@ def executar_em_laco(
                 "Rodada falhou (%s); nova tentativa em %g segundo(s)",
                 type(erro).__name__, espera,
             )
+            if alerta:
+                alerta.rodada_falhou(type(erro).__name__)
         else:
             logger.info("Rodada concluída: %d promoção(ões) publicada(s)", publicadas)
+            if alerta:
+                alerta.rodada_deu_certo()
             if uma_vez:
                 return
             espera = intervalo_segundos
         esperar(espera)
+
+
+def montar_alerta(ambiente) -> Optional[AlertaDeRodadas]:
+    """Alerta de rodadas com erro; desligado com ALERTA_TELEGRAM=0 ou sem token/chat."""
+    if (ambiente.get("ALERTA_TELEGRAM") or "1").strip() == "0":
+        return None
+    aviso = aviso_do_ambiente(ambiente)
+    if aviso is None:
+        logger.warning("Alerta de rodadas com erro desligado: faltam TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID")
+        return None
+    limite = int(ambiente.get("ALERTA_FALHAS_SEGUIDAS") or 2)
+    logger.info("Alerta no Telegram após %d rodada(s) seguida(s) com erro", limite)
+    return AlertaDeRodadas(aviso, limite=limite)
 
 
 def main(argumentos: Optional[list[str]] = None) -> None:
@@ -178,6 +199,7 @@ def main(argumentos: Optional[list[str]] = None) -> None:
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
 
+    alerta = montar_alerta(os.environ) if not opcoes.uma_vez else None
     montagem = Montagem(config)
     try:
         montagem.iniciar()
@@ -186,13 +208,18 @@ def main(argumentos: Optional[list[str]] = None) -> None:
         if not opcoes.uma_vez:
             logger.info("Rodadas a cada %g minuto(s)", opcoes.intervalo_minutos)
         executar_em_laco(
-            montagem.rodada, opcoes.intervalo_minutos * 60, uma_vez=opcoes.uma_vez, esperar=time.sleep
+            montagem.rodada, opcoes.intervalo_minutos * 60, uma_vez=opcoes.uma_vez,
+            esperar=time.sleep, alerta=alerta,
         )
     except BancoDesatualizado as erro:
         # Mensagem escrita por nós, sem DSN: pode ir inteira para o log.
         logger.error("Coleta interrompida. %s", erro)
+        if alerta:
+            alerta.coleta_interrompida()
         raise SystemExit(1) from None
     except Exception:
+        if alerta:
+            alerta.coleta_interrompida()
         # Drivers podem incluir credenciais na mensagem de erro; não imprimir traceback/DSN.
         logger.error("Coleta interrompida. Confira a configuração escolhida, conexão, SSL e "
                      "tabelas de sql/schema.sql. Não houve troca automática para memória.")
