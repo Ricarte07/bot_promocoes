@@ -3,7 +3,7 @@ import { mapProduct } from './map-product';
 import type { Row } from './map-product';
 import { inStage } from './read-failure';
 import { panelDatabaseUrl } from './settings';
-import type { DiscountOrigin, Product } from './types';
+import type { DiscountOrigin, Observation, Product } from './types';
 
 const ORIGINS: DiscountOrigin[] = ['referencia', 'menor_30_dias', 'preco_de_loja'];
 
@@ -18,19 +18,25 @@ SELECT loja,produto_id,nome,url,preco_atual,preco_final,preco_de,preco_referenci
        ${ISO('atualizada_em')} AS atualizada_em
   FROM public.ofertas ORDER BY loja,produto_id`;
 
-// Só a primeira linha, cada mudança de preço e a mais recente de cada produto.
+// O histórico de UM produto: a primeira linha, cada mudança de preço e a mais recente.
 // O scraper já grava só mudanças (também de cupom e "de"); a consulta descarta as
-// que não mudam o preço do gráfico.
+// que não mudam o preço do gráfico. Usa o índice historico_produto_data_idx.
 const HISTORY_SQL = `
 SELECT loja,produto_id,preco,${ISO('coletado_em')} AS coletado_em FROM (
   SELECT loja,produto_id,preco,coletado_em,id,
          lag(preco) OVER w AS anterior,
          lead(id) OVER w AS seguinte
   FROM public.historico_precos
-  WINDOW w AS (PARTITION BY loja,produto_id ORDER BY coletado_em,id)
+  WHERE loja = $1 AND produto_id = $2
+  WINDOW w AS (ORDER BY coletado_em,id)
 ) h
 WHERE anterior IS DISTINCT FROM preco OR seguinte IS NULL
 ORDER BY h.coletado_em,h.id`;
+
+// O preço e a última visita, para levar a linha do gráfico até hoje.
+const LAST_VISIT_SQL = `
+SELECT preco_atual,${ISO('atualizada_em')} AS atualizada_em
+  FROM public.ofertas WHERE loja = $1 AND produto_id = $2`;
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1'];
 
@@ -71,14 +77,15 @@ export function connectionConfig(url: string): ClientConfig {
 
 type DatabaseRows = {
   offers: Row[];
-  history: Row[];
+  // Sem histórico, cada produto fica com history undefined (carregado sob demanda).
+  history?: Row[];
 };
 
 export function mapDatabaseProducts(data: DatabaseRows): Product[] {
   // Agrupa o histórico uma vez por produto, em vez de filtrar a lista inteira
   // para cada oferta. A ordem cronológica da consulta é preservada.
-  const historyByProduct = new Map<string, Product['history']>();
-  for (const observation of data.history) {
+  const historyByProduct = new Map<string, Observation[]>();
+  for (const observation of data.history ?? []) {
     const key = `${observation.loja}:${observation.produto_id}`;
     let points = historyByProduct.get(key);
     if (!points) historyByProduct.set(key, (points = []));
@@ -102,11 +109,9 @@ export function mapDatabaseProducts(data: DatabaseRows): Product[] {
       ? (row.base_desconto as DiscountOrigin) : null;
     product.botDiscount = row.desconto_percentual == null ? null : Number(row.desconto_percentual);
 
-    product.history = closeAtLastVisit(
-      historyByProduct.get(`${product.store}:${product.id}`) ?? [],
-      product.price,
-      row.atualizada_em,
-    );
+    product.history = data.history
+      ? closeAtLastVisit(historyByProduct.get(`${product.store}:${product.id}`) ?? [], product.price, row.atualizada_em)
+      : undefined;
 
     return product;
   });
@@ -116,10 +121,10 @@ export function mapDatabaseProducts(data: DatabaseRows): Product[] {
 // Um ponto em atualizada_em (a última vez que o scraper viu o produto) leva a
 // linha do gráfico até hoje com o preço que continua valendo.
 export function closeAtLastVisit(
-  history: Product['history'],
+  history: Observation[],
   price: number | null,
   lastVisit: string | null | undefined,
-): Product['history'] {
+): Observation[] {
   const last = history.at(-1);
   if (!last || price == null || !lastVisit) return history;
   const visit = Date.parse(lastVisit);
@@ -130,7 +135,7 @@ export function closeAtLastVisit(
 // O que a leitura usa do cliente do pg; os testes trocam por um cliente falso.
 export type DatabaseClient = {
   connect(): Promise<unknown>;
-  query(sql: string): Promise<{ rows: Row[] }>;
+  query(sql: string, params?: unknown[]): Promise<{ rows: Row[] }>;
   end(): Promise<unknown>;
 };
 
@@ -140,17 +145,41 @@ export async function readPostgresProducts(
   const client = await inStage('configurar', () => createClient(connectionConfig(panelDatabaseUrl())));
   await inStage('conectar', () => client.connect());
   try {
-    // Ofertas e histórico saem da mesma "foto" do banco: se o bot gravar um preço entre
-    // as duas consultas, a lista e o gráfico não ficam desencontrados.
-    await inStage('conectar', () => client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'));
+    // Só a lista: o histórico (um terço do peso da página) vem quando o produto é aberto.
     const offers = await inStage('ler_ofertas', () => client.query(OFFERS_SQL));
-    const history = await inStage('ler_historico', () => client.query(HISTORY_SQL));
-    await inStage('ler_historico', () => client.query('COMMIT'));
-    return await inStage('montar_lista', () =>
-      mapDatabaseProducts({ offers: offers.rows, history: history.rows }),
-    );
+    return await inStage('montar_lista', () => mapDatabaseProducts({ offers: offers.rows }));
   } finally {
     // Fechar a conexão não pode esconder o erro da leitura.
+    await client.end().catch(() => undefined);
+  }
+}
+
+// Loja e código como o scraper grava: nada além disso chega à consulta.
+export function validProductKey(store: unknown, id: unknown): store is string {
+  return typeof store === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(store)
+    && typeof id === 'string' && /^[A-Za-z0-9_.-]{1,80}$/.test(id);
+}
+
+// O histórico de um produto, já fechado na última visita do bot. null quando o produto
+// não está no banco.
+export async function readProductHistory(
+  store: string,
+  id: string,
+  createClient: (config: ClientConfig) => DatabaseClient = (config) => new Client(config),
+): Promise<Observation[] | null> {
+  const client = await inStage('configurar', () => createClient(connectionConfig(panelDatabaseUrl())));
+  await inStage('conectar', () => client.connect());
+  try {
+    // A última visita e o histórico saem da mesma "foto" do banco.
+    await inStage('conectar', () => client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'));
+    const offer = await inStage('ler_ofertas', () => client.query(LAST_VISIT_SQL, [store, id]));
+    const history = await inStage('ler_historico', () => client.query(HISTORY_SQL, [store, id]));
+    await inStage('ler_historico', () => client.query('COMMIT'));
+    const row = offer.rows[0];
+    if (!row) return null;
+    const points = history.rows.map((h) => ({ price: Number(h.preco), date: h.coletado_em }));
+    return closeAtLastVisit(points, Number(row.preco_atual), row.atualizada_em);
+  } finally {
     await client.end().catch(() => undefined);
   }
 }

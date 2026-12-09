@@ -11,7 +11,9 @@ export type Product = {
   listPrice?: number | null;
   // Última vez que o scraper viu o produto (ofertas.atualizada_em).
   updated: string | null;
-  history: Observation[];
+  // Primeira coleta, mudanças de preço e a última visita. Do banco, vem só quando o
+  // produto é aberto no Histórico (/api/historico); undefined = ainda não carregado.
+  history?: Observation[];
   coupon?: string | null;
   couponDiscount?: number | null;
   finalPrice?: number | null;
