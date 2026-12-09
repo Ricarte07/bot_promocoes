@@ -12,6 +12,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/Ricarte07/bot_promocoes/notifier/internal/application"
 	"github.com/Ricarte07/bot_promocoes/notifier/internal/domain"
 )
 
@@ -273,23 +274,67 @@ func TestRegistroLembraOEnvioAteVencer(t *testing.T) {
 	a := montar(t)
 	registro := NovoRegistroRedis(a.cliente)
 	ctx := context.Background()
+	chave := "kabum:1:90.00:"
 
-	if enviado, _ := registro.JaEnviado(ctx, "kabum:1:90.00:"); enviado {
-		t.Fatal("nada foi enviado ainda")
+	if estado, err := registro.Reservar(ctx, chave, 5*time.Minute); err != nil || estado != application.Reservado {
+		t.Fatalf("nada foi enviado ainda: estado %v, erro %v", estado, err)
 	}
-	if err := registro.MarcarEnviado(ctx, "kabum:1:90.00:", 7*24*time.Hour); err != nil {
+	if err := registro.MarcarEnviado(ctx, chave, 7*24*time.Hour); err != nil {
 		t.Fatalf("marcar: %v", err)
 	}
-	if enviado, _ := registro.JaEnviado(ctx, "kabum:1:90.00:"); !enviado {
-		t.Fatal("depois de marcar deveria constar como enviado")
+	if estado, _ := registro.Reservar(ctx, chave, 5*time.Minute); estado != application.JaEnviado {
+		t.Fatalf("depois de marcar deveria constar como enviado, veio %v", estado)
 	}
-	if ttl := a.redis.TTL(PrefixoEnviados + "kabum:1:90.00:"); ttl != 7*24*time.Hour {
+	if ttl := a.redis.TTL(PrefixoEnviados + chave); ttl != 7*24*time.Hour {
 		t.Errorf("a chave deveria valer 7 dias, vale %v", ttl)
 	}
 
 	a.redis.FastForward(7*24*time.Hour + time.Second)
-	if enviado, _ := registro.JaEnviado(ctx, "kabum:1:90.00:"); enviado {
+	if estado, _ := registro.Reservar(ctx, chave, 5*time.Minute); estado != application.Reservado {
 		t.Error("depois de 7 dias a promoção pode ser anunciada de novo")
+	}
+}
+
+func TestReservaESoDeUmConsumidorAteVencerOuSerLiberada(t *testing.T) {
+	a := montar(t)
+	primeiro, segundo := NovoRegistroRedis(a.cliente), NovoRegistroRedis(a.cliente)
+	ctx := context.Background()
+	chave := "kabum:1:90.00:"
+
+	if estado, _ := primeiro.Reservar(ctx, chave, 5*time.Minute); estado != application.Reservado {
+		t.Fatalf("o primeiro deveria reservar, veio %v", estado)
+	}
+	if estado, _ := segundo.Reservar(ctx, chave, 5*time.Minute); estado != application.EmEnvio {
+		t.Fatalf("com a reserva do primeiro, o segundo deveria ver EmEnvio, veio %v", estado)
+	}
+
+	// Envio falhou: liberar devolve a vez.
+	if err := primeiro.Liberar(ctx, chave); err != nil {
+		t.Fatalf("liberar: %v", err)
+	}
+	if estado, _ := segundo.Reservar(ctx, chave, 5*time.Minute); estado != application.Reservado {
+		t.Fatalf("depois de liberada, a reserva deveria ser do segundo, veio %v", estado)
+	}
+
+	// Processo caiu sem liberar: a reserva vence sozinha.
+	a.redis.FastForward(5*time.Minute + time.Second)
+	if estado, _ := primeiro.Reservar(ctx, chave, 5*time.Minute); estado != application.Reservado {
+		t.Errorf("reserva vencida deveria ficar livre, veio %v", estado)
+	}
+}
+
+func TestLiberarNaoApagaAMarcaDeEnviado(t *testing.T) {
+	a := montar(t)
+	registro := NovoRegistroRedis(a.cliente)
+	ctx := context.Background()
+	chave := "kabum:1:90.00:"
+
+	_ = registro.MarcarEnviado(ctx, chave, 7*24*time.Hour)
+	if err := registro.Liberar(ctx, chave); err != nil {
+		t.Fatalf("liberar: %v", err)
+	}
+	if estado, _ := registro.Reservar(ctx, chave, 5*time.Minute); estado != application.JaEnviado {
+		t.Errorf("liberar uma reserva vencida não pode apagar o envio de outro consumidor, veio %v", estado)
 	}
 }
 

@@ -309,6 +309,47 @@ func TestFalhaNoEnvioAdiaOEventoEGuardaOErro(t *testing.T) {
 	}
 }
 
+func TestErroPermanenteEDescartadoQuandoAsTentativasAcabam(t *testing.T) {
+	pool := conectarTeste(t, montarBanco(t))
+	id := inserirEvento(t, pool, eventoExemplo)
+	registro := &registroDeLog{}
+	consumidor := novoConsumidorDeTeste(pool, slog.New(slog.NewTextHandler(registro, nil)))
+	consumidor.revisao = 0 // sem espera: as 3 tentativas saem em seguida
+	consumidor.maxTentativas = 3
+
+	chamadas := 0
+	var mu sync.Mutex
+	executarAte(t, consumidor,
+		func(domain.Promocao) error {
+			mu.Lock()
+			defer mu.Unlock()
+			chamadas++
+			return errors.New("Bad Request: chat not found")
+		},
+		func() bool {
+			return consultar[bool](t, pool, "SELECT enviado_em IS NOT NULL FROM public.eventos_pendentes WHERE id = $1", id)
+		})
+
+	var tentativas int
+	var ultimoErro string
+	if err := pool.QueryRow(context.Background(),
+		"SELECT tentativas, ultimo_erro FROM public.eventos_pendentes WHERE id = $1", id).
+		Scan(&tentativas, &ultimoErro); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if tentativas != 3 || chamadas != 3 {
+		t.Errorf("tentativas = %d, envios = %d; esperava 3 de cada", tentativas, chamadas)
+	}
+	if !strings.HasPrefix(ultimoErro, "descartado após 3 tentativas: ") || !strings.Contains(ultimoErro, "chat not found") {
+		t.Errorf("ultimo_erro = %q", ultimoErro)
+	}
+	if !strings.Contains(registro.String(), "tentativas esgotadas") {
+		t.Errorf("o descarte deveria aparecer no log: %s", registro.String())
+	}
+}
+
 func TestPayloadForaDoContratoNaoVoltaEAvisaNoLog(t *testing.T) {
 	pool := conectarTeste(t, montarBanco(t))
 	invalido := inserirEvento(t, pool, `{"tipo": "outro_evento"}`)

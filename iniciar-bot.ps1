@@ -23,6 +23,23 @@ if (-not (Test-Path (Join-Path $raiz 'services\scraper\.venv\Scripts\python.exe'
     throw 'Falta o ambiente Python do scraper (services\scraper\.venv). Veja o README.'
 }
 
+# Com a fila no Postgres, o notifier sem NOTIFIER_DATABASE_URL encerra na hora,
+# o scraper segue gravando avisos que ninguém lê e o vigia não percebe (ele só
+# olha a coleta). Melhor nem subir. Vale o ambiente ou a última linha do .env.
+if ($fila -eq 'postgres') {
+    $urlNotifier = $env:NOTIFIER_DATABASE_URL
+    if (-not $urlNotifier) {
+        $linha = Get-Content (Join-Path $raiz '.env') -Encoding UTF8 |
+            Where-Object { $_ -match '^\s*NOTIFIER_DATABASE_URL\s*=' } | Select-Object -Last 1
+        if ($linha) { $urlNotifier = ($linha -replace '^\s*NOTIFIER_DATABASE_URL\s*=', '').Trim().Trim('"', "'") }
+    }
+    if (-not $urlNotifier) {
+        throw ('Com $fila = ''postgres'', o .env precisa da NOTIFIER_DATABASE_URL (usuário notifier_bot, ' +
+            'sql/008_usuario_notifier.sql). Preencha-a seguindo "Como trocar" em docs/banco.md, ' +
+            'ou use $fila = ''redis'' neste script.')
+    }
+}
+
 # Dois scrapers ao mesmo tempo coletariam tudo em dobro.
 $rodando = Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'notifier%'" |
     Where-Object { $_.CommandLine -match 'interfaces\.agendador' -or $_.Name -like 'notifier*' }

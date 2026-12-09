@@ -1,8 +1,8 @@
-"""Cada usuário do banco só faz o que a função dele precisa (sql/003, sql/006 e sql/007).
+"""Cada usuário do banco só faz o que a função dele precisa (sql/003, sql/006, sql/007, sql/008 e sql/009).
 
 Integração real, opt-in, como test_postgres.py: TEST_DATABASE_URL deve apontar a um
 banco *_test com um usuário que cria bancos e usuários (o do Docker local e o do CI
-podem). Os usuários painel_leitura, scraper_bot e notifier_bot valem para o servidor inteiro, então
+podem). Os usuários painel_leitura, scraper_bot, notifier_bot e vigia_leitura valem para o servidor inteiro, então
 o teste só define senhas aleatórias para eles; os bancos de nome aleatório são apagados.
 """
 
@@ -44,9 +44,10 @@ def usuarios():
         try:
             with psycopg.connect(dono, autocommit=True) as c:
                 for arquivo in ('schema.sql', '003_painel_somente_leitura.sql', '006_usuario_scraper.sql',
-                                '007_usuario_notifier.sql'):
+                                '007_usuario_vigia.sql', '008_usuario_notifier.sql', '009_vigia_le_fila.sql'):
                     c.execute((SQL / arquivo).read_text(encoding='utf-8'))
-                senhas = {papel: secrets.token_hex(16) for papel in ('painel_leitura', 'scraper_bot', 'notifier_bot')}
+                senhas = {papel: secrets.token_hex(16) for papel in ('painel_leitura', 'scraper_bot', 'notifier_bot',
+                                                                       'vigia_leitura')}
                 for papel, senha in senhas.items():
                     c.execute(sql.SQL('ALTER ROLE {} PASSWORD {}').format(
                         sql.Identifier(papel), sql.Literal(senha)))
@@ -180,3 +181,19 @@ def test_notifier_nao_cria_nem_apaga_avisos_nem_mexe_no_resto(usuarios):
         negado(c, 'SELECT * FROM public.produtos_monitorados')
         negado(c, 'DROP TABLE public.eventos_pendentes')
         negado(c, 'CREATE TABLE public.intrusa (id int)')
+
+
+def test_vigia_conta_a_fila_sem_ver_o_conteudo_dos_avisos(usuarios):
+    from interfaces.vigia import CONSULTA, CONSULTA_FILA
+    with conectar(usuarios['scraper_bot']) as c:
+        coletar(c, [preco('1', '100')])
+        assert coletar(c, [preco('1', '70')]) == 1
+    with conectar(usuarios['vigia_leitura']) as c:
+        assert c.execute(CONSULTA).fetchone()['atraso'] is not None
+        fila = c.execute(CONSULTA_FILA).fetchone()
+        assert fila['na_fila'] == 1 and fila['espera'] is not None
+        negado(c, 'SELECT payload FROM public.eventos_pendentes')
+        negado(c, 'SELECT ultimo_erro, reserva_token FROM public.eventos_pendentes')
+        negado(c, 'SELECT * FROM public.historico_precos')
+        c.execute('SET default_transaction_read_only = off')
+        negado(c, 'UPDATE public.eventos_pendentes SET enviado_em = now()')

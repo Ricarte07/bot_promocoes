@@ -39,7 +39,7 @@ Postgres `eventos_pendentes`    ->  queue.ConsumidorPostgres  /
 - `NOTIFIER_FONTE=postgres`: lê a tabela `eventos_pendentes`, gravada pelo scraper na
   mesma transação da oferta. O scraper roda com `--eventos postgres`, e
   `NOTIFIER_DATABASE_URL` aponta o banco, com o usuário `notifier_bot`
-  (`sql/007_usuario_notifier.sql`). Banco remoto exige `sslmode=verify-full` com
+  (`sql/008_usuario_notifier.sql`). Banco remoto exige `sslmode=verify-full` com
   `sslrootcert`.
 
 As duas pontas precisam bater; o `iniciar-bot.ps1` escolhe as duas numa variável só.
@@ -71,8 +71,14 @@ mesma dos testes do scraper). Sem ela, eles são pulados.
   em 7 dias, mesmo que o evento chegue repetido. Isso fica num Decorator
   (`application.NotificadorIdempotente`) em volta do cliente do Telegram, com as
   chaves `enviado:*` no Redis. Se o preço cair ou o cupom mudar, é outra promoção.
+  A promoção é reservada com `SET NX` antes do envio (conferir e marcar num comando
+  só), então dois notifiers não mandam a mesma; a reserva é desfeita se o envio
+  falhar e vence sozinha em 5 minutos se o processo cair.
 - No Redis, o consumer group é criado a partir das mensagens novas: promoções
   publicadas antes do primeiro `go run` não são enviadas.
 - No Postgres, cada aviso é reservado por 2 minutos antes do envio. Se o notifier cair
   no meio, a reserva vence e o aviso volta. Dois notifiers juntos não mandam o mesmo
   aviso. Se a conexão com o banco cair, ele tenta de novo a cada segundo, sem parar.
+- No Postgres, um aviso que falha 60 vezes seguidas (cerca de 1 hora) é descartado:
+  `enviado_em` é preenchido e `ultimo_erro` começa com `descartado após 60 tentativas:`.
+  Assim um erro permanente, como um `TELEGRAM_CHAT_ID` inválido, não volta para sempre.

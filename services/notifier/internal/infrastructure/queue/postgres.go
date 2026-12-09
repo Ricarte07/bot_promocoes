@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -26,10 +27,20 @@ type ConsumidorPostgres struct {
 	lote               int
 	esperaSemPendentes time.Duration // pausa quando não há evento disponível
 	revisao            time.Duration // quanto um evento que falhou espera antes de voltar
+	maxTentativas      int           // falhas seguidas até o evento ser descartado
 	tempoDeConsulta    time.Duration // limite de cada ida ao banco, além do statement_timeout
 }
 
+// MaxTentativasPadrao limita as falhas de envio de um evento. Com a revisão de
+// 1 minuto, dá cerca de 1 hora: cobre uma queda passageira do Telegram, e um erro
+// permanente (chat inválido, bot removido do grupo) não volta para sempre.
+const MaxTentativasPadrao = 60
+
 type OpcaoPostgres func(*ConsumidorPostgres)
+
+func ComMaximoDeTentativas(n int) OpcaoPostgres {
+	return func(c *ConsumidorPostgres) { c.maxTentativas = n }
+}
 
 func ComEsperaSemPendentes(d time.Duration) OpcaoPostgres {
 	return func(c *ConsumidorPostgres) { c.esperaSemPendentes = d }
@@ -42,6 +53,7 @@ func NovoConsumidorPostgres(pool *pgxpool.Pool, log *slog.Logger, opcoes ...Opca
 		lote:               10,
 		esperaSemPendentes: 5 * time.Second,
 		revisao:            RevisaoPadrao,
+		maxTentativas:      MaxTentativasPadrao,
 		tempoDeConsulta:    20 * time.Second,
 	}
 	for _, aplicar := range opcoes {
@@ -161,22 +173,50 @@ func (c *ConsumidorPostgres) descartar(ctx context.Context, evento eventoReserva
 		 WHERE id = $1 AND reserva_token = $2::uuid`, motivo.Error())
 }
 
-// adiar devolve o evento para depois da revisão e libera a reserva, para ele
-// não esperar também os 2 minutos dela.
+// adiarOuDescartar devolve o evento para depois da revisão e libera a reserva,
+// para ele não esperar também os 2 minutos dela. Na última tentativa permitida,
+// preenche enviado_em (o evento nunca mais é reservado) e marca o motivo como
+// descartado em ultimo_erro. Os valores à direita do SET são os de antes.
+const adiarOuDescartar = `
+UPDATE public.eventos_pendentes
+   SET tentativas    = tentativas + 1,
+       ultimo_erro   = CASE WHEN tentativas + 1 >= $5::int
+                            THEN 'descartado após ' || (tentativas + 1) || ' tentativas: ' || $3::text
+                            ELSE $3::text END,
+       enviado_em    = CASE WHEN tentativas + 1 >= $5::int THEN now() END,
+       disponivel_em = now() + make_interval(secs => $4),
+       reservado_ate = NULL, reserva_token = NULL
+ WHERE id = $1 AND reserva_token = $2::uuid
+RETURNING enviado_em IS NOT NULL, tentativas`
+
 func (c *ConsumidorPostgres) adiar(ctx context.Context, evento eventoReservado, motivo error) {
-	c.fechar(ctx, "adiar", evento, `
-		UPDATE public.eventos_pendentes
-		   SET tentativas = tentativas + 1, ultimo_erro = $3,
-		       disponivel_em = now() + make_interval(secs => $4),
-		       reservado_ate = NULL, reserva_token = NULL
-		 WHERE id = $1 AND reserva_token = $2::uuid`, motivo.Error(), c.revisao.Seconds())
+	ctx, cancelar := c.contextoDeFechamento(ctx)
+	defer cancelar()
+
+	var descartado bool
+	var tentativas int
+	err := c.pool.QueryRow(ctx, adiarOuDescartar, evento.id, evento.token,
+		motivo.Error(), c.revisao.Seconds(), c.maxTentativas).Scan(&descartado, &tentativas)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		c.log.Warn("reserva perdida para outro consumidor; nada a adiar", "id", evento.id)
+	case err != nil:
+		c.log.Error("falha ao adiar o evento", "id", evento.id, "erro", err)
+	case descartado:
+		c.log.Error("evento descartado: tentativas esgotadas", "id", evento.id, "tentativas", tentativas, "erro", motivo)
+	}
+}
+
+// contextoDeFechamento não obedece ao cancelamento do ctx: uma mensagem já
+// enviada precisa ser marcada mesmo com o processo encerrando, ou sairia de novo.
+func (c *ConsumidorPostgres) contextoDeFechamento(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), c.tempoDeConsulta)
 }
 
 // fechar grava o resultado de um evento reservado, só se a reserva ainda for
-// deste consumidor. Não obedece ao cancelamento do ctx: uma mensagem já enviada
-// precisa ser marcada mesmo com o processo encerrando, ou sairia de novo.
+// deste consumidor.
 func (c *ConsumidorPostgres) fechar(ctx context.Context, acao string, evento eventoReservado, sql string, args ...any) {
-	ctx, cancelar := context.WithTimeout(context.WithoutCancel(ctx), c.tempoDeConsulta)
+	ctx, cancelar := c.contextoDeFechamento(ctx)
 	defer cancelar()
 
 	resultado, err := c.pool.Exec(ctx, sql, append([]any{evento.id, evento.token}, args...)...)

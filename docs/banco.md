@@ -131,7 +131,7 @@ Documentação: [conexões](https://supabase.com/docs/guides/database/connecting
 ## Migrações
 
 Bancos criados com um `sql/schema.sql` antigo recebem as mudanças por estes scripts,
-na ordem, cada um uma vez. O `schema.sql` atual já inclui todos eles, menos os usuários (`003`, `006` e `007`), que
+na ordem, cada um uma vez. O `schema.sql` atual já inclui todos eles, menos os usuários (`003`, `006`, `007`, `008` e `009`), que
 dependem de onde o banco roda e têm a senha definida à parte.
 
 | Script | O que faz | No Supabase oficial |
@@ -142,7 +142,9 @@ dependem de onde o banco roda e têm a senha definida à parte.
 | `sql/004_origem_do_desconto.sql` | Colunas `base_desconto` e `desconto_percentual` | aplicado |
 | `sql/005_categorias.sql` | Tabela `categorias` (a lista do menu do Telegram) e coluna `categoria` em `ofertas` e `produtos_monitorados` | aplicado em 04/12/2026 |
 | `sql/006_usuario_scraper.sql` | Usuário `scraper_bot`, com só o que a coleta usa (veja "Um usuário para cada função") | pendente |
-| `sql/007_usuario_notifier.sql` | Usuário `notifier_bot`, que lê e marca os avisos de `eventos_pendentes` (`NOTIFIER_FONTE=postgres`) | pendente |
+| `sql/007_usuario_vigia.sql` | Usuário `vigia_leitura`, que só lê `ofertas` para o vigia externo (veja `docs/alerta.md`) | pendente |
+| `sql/008_usuario_notifier.sql` | Usuário `notifier_bot`, que lê e marca os avisos de `eventos_pendentes` (`NOTIFIER_FONTE=postgres`) | pendente |
+| `sql/009_vigia_le_fila.sql` | Deixa o `vigia_leitura` ver só `criado_em` e `enviado_em` de `eventos_pendentes`, para avisar quando o notifier para | pendente |
 
 ## Variáveis
 
@@ -177,7 +179,7 @@ Se uma senha vazar, o estrago fica limitado ao que aquele usuário pode.
 | --- | --- | --- | --- |
 | `postgres` (administrador) | Só migrações, no SQL Editor, e a importação de endereços (`ADMIN_DATABASE_URL`) | Tudo | — |
 | `scraper_bot` | Scraper (`DATABASE_URL`) | Ler endereços e categorias; ler e gravar ofertas, referências e histórico; pôr avisos na fila (sem ler a fila) | `sql/006_usuario_scraper.sql` |
-| `notifier_bot` | Notifier com `NOTIFIER_FONTE=postgres` (`NOTIFIER_DATABASE_URL`) | Só ler e atualizar `eventos_pendentes` (reservar, marcar como enviado, guardar o erro); não cria nem apaga avisos e não vê as outras tabelas | `sql/007_usuario_notifier.sql` |
+| `notifier_bot` | Notifier com `NOTIFIER_FONTE=postgres` (`NOTIFIER_DATABASE_URL`) | Só ler e atualizar `eventos_pendentes` (reservar, marcar como enviado, guardar o erro); não cria nem apaga avisos e não vê as outras tabelas | `sql/008_usuario_notifier.sql` |
 | `painel_leitura` | Painel (`PANEL_DATABASE_URL`) | Só ler ofertas e histórico; o banco recusa qualquer escrita, mesmo com o "só leitura" da sessão desligado | `sql/003_painel_somente_leitura.sql` |
 
 O teste `services/scraper/tests/test_permissoes.py` prova isso num banco descartável:
@@ -290,7 +292,8 @@ aviso em `eventos_pendentes`, na mesma transação da oferta, e exige persistên
 PostgreSQL. O notifier lê de um ou de outro conforme `NOTIFIER_FONTE` (`redis`, o
 padrão, ou `postgres`), e as duas pontas precisam bater: com uma em `redis` e a outra
 em `postgres`, nenhuma promoção chega ao Telegram (os avisos ficam guardados, sem se
-perder). O `iniciar-bot.ps1` escolhe as duas numa variável só, `$fila`. O notifier
+perder). O `iniciar-bot.ps1` escolhe as duas numa variável só, `$fila`; com
+`$fila = 'postgres'`, ele nem sobe o bot se o `.env` não tiver a `NOTIFIER_DATABASE_URL`. O notifier
 usa o Redis nas duas fontes, para não repetir promoções.
 
 A referência inicial, o preço final anterior e `em_promocao` são recuperados antes
@@ -338,16 +341,19 @@ e o notifier lê a tabela (`services/notifier/internal/infrastructure/queue/post
 2. Envia pelo mesmo caminho do Redis: anti-repetição e Telegram.
 3. Marca `enviado_em` só se o token da reserva ainda for dele.
 4. Se o envio falhar: soma `tentativas`, guarda `ultimo_erro` e devolve o aviso para
-   daqui a 1 minuto. Não há limite de tentativas nem espera crescente.
+   daqui a 1 minuto, sem espera crescente. Na 60ª falha seguida (cerca de 1 hora), o
+   aviso é descartado: `enviado_em` é preenchido e `ultimo_erro` começa com
+   `descartado após 60 tentativas:`, para um erro permanente (chat inválido, bot fora
+   do grupo) não voltar a cada minuto para sempre. O log mostra `tentativas esgotadas`.
 5. Aviso fora do contrato: guarda o motivo, preenche `enviado_em` e segue.
 6. Fila vazia: espera 5 s. Banco fora: tenta de novo a cada 1 s, sem derrubar o processo.
 
-O notifier entra com o usuário `notifier_bot` (`sql/007_usuario_notifier.sql`), pela
+O notifier entra com o usuário `notifier_bot` (`sql/008_usuario_notifier.sql`), pela
 `NOTIFIER_DATABASE_URL`, que é separada da `DATABASE_URL` do scraper.
 
 ### Como trocar
 
-1. No SQL Editor do Supabase, rode `sql/007_usuario_notifier.sql` e, num comando
+1. No SQL Editor do Supabase, rode `sql/008_usuario_notifier.sql` e, num comando
    separado, `ALTER ROLE notifier_bot PASSWORD 'a senha';`.
 2. No `.env`, preencha `NOTIFIER_DATABASE_URL` com `notifier_bot.<id do projeto>`, a
    senha nova e o mesmo host e certificado da `DATABASE_URL`. Use o caminho completo
@@ -387,7 +393,10 @@ SELECT count(*) FILTER (WHERE enviado_em IS NULL)                    AS na_fila,
 Para voltar ao Redis: feche o scraper, espere `na_fila` chegar a 0 e inicie de novo com
 `$fila = 'redis'`.
 
-A anti-repetição registra o envio logo depois de o Telegram aceitar. Se o processo cair
+A anti-repetição reserva a promoção no Redis com `SET NX` antes de enviar (conferir e
+marcar num comando só): dois notifiers com a mesma promoção nunca enviam os dois. Se o
+envio falha, a reserva é desfeita; se o processo cai, ela vence em 5 minutos. Depois de
+o Telegram aceitar, a reserva vira a marca de enviado, válida por 7 dias. Se o processo cair
 entre o envio e a marcação do aviso, o aviso volta e é barrado. Só uma queda nos
 milissegundos entre o Telegram aceitar e o registro pode repetir uma mensagem: **não há
 garantia de entrega sem duplicações**, nem no Redis nem no Postgres.
