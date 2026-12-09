@@ -202,9 +202,15 @@ def ambiente_vigia(**extra):
             "TELEGRAM_CHAT_ID": "42", **extra}
 
 
-def rodar_vigia(monkeypatch, atraso, argumentos=(), **extra):
+def rodar_vigia(monkeypatch, atraso, argumentos=(), fila=(0, None), **extra):
     avisador = AvisadorFalso()
     monkeypatch.setattr(vigia, "aviso_do_ambiente", lambda _: avisador)
+    if isinstance(fila, Exception):
+        def falha_fila(_):
+            raise fila
+        monkeypatch.setattr(vigia, "ler_fila", falha_fila)
+    else:
+        monkeypatch.setattr(vigia, "ler_fila", lambda _: fila)
     if isinstance(atraso, Exception):
         def falha(_):
             raise atraso
@@ -244,3 +250,39 @@ def test_vigia_falha_ao_ler_o_banco_sai_com_erro_sem_vazar(monkeypatch, caplog):
 
 def test_vigia_sem_variaveis_sai_com_erro(monkeypatch):
     assert vigia.main([], {}) == 1
+
+
+# --- vigia: notifier parado (fila no Postgres) --------------------------------
+
+def test_vigia_avisa_fila_parada_com_coleta_em_dia(monkeypatch):
+    codigo, mensagens = rodar_vigia(monkeypatch, M(10), fila=(7, M(35)))
+    assert codigo == 0 and len(mensagens) == 1
+    assert "7 promoção(ões) na fila" in mensagens[0] and "35 min" in mensagens[0]
+
+
+def test_vigia_quieto_com_fila_andando(monkeypatch):
+    assert rodar_vigia(monkeypatch, M(10), fila=(3, M(2))) == (0, [])
+    # Já avisou na execução anterior; o lembrete vem pela mesma regra da coleta.
+    assert rodar_vigia(monkeypatch, M(10), fila=(3, M(70))) == (0, [])
+
+
+def test_vigia_respeita_limite_da_fila_do_ambiente(monkeypatch):
+    assert rodar_vigia(monkeypatch, M(10), fila=(1, M(35)), VIGIA_FILA_LIMITE_MINUTOS="60") == (0, [])
+
+
+def test_vigia_avisa_coleta_e_fila_paradas_juntas(monkeypatch):
+    codigo, mensagens = rodar_vigia(monkeypatch, M(100), fila=(2, M(40)))
+    assert codigo == 0 and len(mensagens) == 2
+    assert "sem coletar" in mensagens[0] and "na fila" in mensagens[1]
+
+
+def test_vigia_sem_permissao_na_fila_segue_conferindo_a_coleta(monkeypatch, caplog):
+    codigo, mensagens = rodar_vigia(monkeypatch, M(100), fila=vigia.FilaSemPermissao())
+    assert codigo == 0 and len(mensagens) == 1 and "sem coletar" in mensagens[0]
+    assert "sql/009_vigia_le_fila.sql" in caplog.text
+
+
+def test_vigia_falha_ao_ler_a_fila_sai_com_erro_sem_vazar(monkeypatch, caplog):
+    codigo, mensagens = rodar_vigia(monkeypatch, M(10), fila=RuntimeError("postgresql://u:senha-x@h/db"))
+    assert codigo == 1 and mensagens == []
+    assert "senha-x" not in caplog.text

@@ -11,6 +11,8 @@
 //	TELEGRAM_CHAT_ID              chat, grupo ou canal que recebe as mensagens
 //	TELEGRAM_INTERVALO_SEGUNDOS   pausa mínima entre mensagens; padrão 1.1
 //	REDIS_URL                     padrão redis://127.0.0.1:6379/0
+//	NOTIFIER_FONTE                redis (padrão) ou postgres (tabela eventos_pendentes)
+//	NOTIFIER_DATABASE_URL         banco do notifier, só com NOTIFIER_FONTE=postgres
 package main
 
 import (
@@ -41,6 +43,8 @@ type config struct {
 	chatID         string
 	redisURL       string
 	intervaloEnvio time.Duration
+	fonte          string // fonteRedis ou fontePostgres
+	bancoURL       string // só com a fonte Postgres
 }
 
 func main() {
@@ -90,7 +94,12 @@ func main() {
 		notificador, queue.NovoRegistroRedis(cliente), application.ValidadePadraoIdempotencia, log,
 	)
 	casoDeUso := application.NovoNotificarPromocao(semRepeticao)
-	fonte := queue.NovoConsumidor(cliente, log)
+	fonte, fecharFonte, err := montarFonte(ctx, cfg, cliente, log)
+	if err != nil {
+		log.Error("não conectei ao Postgres", "erro", err)
+		os.Exit(1)
+	}
+	defer fecharFonte()
 
 	err = fonte.Executar(ctx, casoDeUso.Executar)
 	if err != nil && !errors.Is(err, context.Canceled) {
@@ -120,6 +129,9 @@ func carregarConfig() (config, error) {
 		return cfg, fmt.Errorf("TELEGRAM_INTERVALO_SEGUNDOS: %w", err)
 	}
 	cfg.intervaloEnvio = intervalo
+	if cfg.fonte, cfg.bancoURL, err = lerFonte(); err != nil {
+		return cfg, err
+	}
 	return cfg, nil
 }
 

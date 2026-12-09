@@ -25,18 +25,26 @@ lê a hora da última coleta (`max(ofertas.atualizada_em)`) com o usuário
 `vigia_leitura` (sql/007), que só lê `ofertas`, e avisa quando passa de 90 min. Enquanto seguir parado,
 repete o aviso a cada 6 h. Não guarda estado: decide só pelo atraso.
 
+Com a fila no Postgres (`NOTIFIER_FONTE=postgres`), um notifier parado não atrasa a
+coleta: o scraper segue gravando avisos em `eventos_pendentes` e ninguém os manda. Por
+isso o vigia também olha o aviso mais antigo ainda não enviado e avisa quando ele espera
+há mais de 30 min, com a mesma regra de lembrete. Para ler a fila, o `vigia_leitura`
+precisa do `sql/009_vigia_le_fila.sql` (só as colunas `criado_em` e `enviado_em`); sem
+ele, o vigia confere só a coleta e diz no log que falta o script.
+
 ### Configurar (uma vez)
 
 GitHub → Settings → Secrets and variables → Actions → **New repository secret**:
 
 | Segredo | Valor |
 |---|---|
-| `VIGIA_DATABASE_URL` | DSN do usuário `vigia_leitura` (rode `sql/007_usuario_vigia.sql` e defina a senha) |
+| `VIGIA_DATABASE_URL` | DSN do usuário `vigia_leitura` (rode `sql/007_usuario_vigia.sql`, defina a senha e rode `sql/009_vigia_le_fila.sql`) |
 | `DATABASE_CA` | o conteúdo do certificado do Supabase (o mesmo da Vercel) |
 | `TELEGRAM_BOT_TOKEN` | token do bot |
 | `TELEGRAM_CHAT_ID` | chat que recebe o alerta |
 
-Opcional, em **Variables**: `VIGIA_LIMITE_MINUTOS` (90), `VIGIA_LEMBRETE_HORAS` (6).
+Opcional, em **Variables**: `VIGIA_LIMITE_MINUTOS` (90), `VIGIA_FILA_LIMITE_MINUTOS` (30),
+`VIGIA_LEMBRETE_HORAS` (6).
 
 Teste: aba **Actions → Vigia do bot → Run workflow** (com "teste" marcado) manda
 "🧪 teste do vigia" com o atraso atual.

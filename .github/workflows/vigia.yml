@@ -1,13 +1,15 @@
 # Vigia do bot: a cada 30 min confere no banco a hora da última coleta e avisa
-# no Telegram quando passa do limite (padrão 90 min). Roda fora do notebook do
+# no Telegram quando passa do limite (padrão 90 min). Com a fila no Postgres,
+# avisa também quando um aviso espera o notifier há mais de 30 min. Roda fora do notebook do
 # bot, então avisa mesmo com o notebook desligado ou a janela do scraper fechada.
 #
 # Segredos (Settings → Secrets and variables → Actions → New repository secret):
-#   VIGIA_DATABASE_URL   DSN do usuário vigia_leitura (sql/007_usuario_vigia.sql)
+#   VIGIA_DATABASE_URL   DSN do usuário vigia_leitura (sql/007_usuario_vigia.sql e sql/009_vigia_le_fila.sql)
 #   DATABASE_CA          o conteúdo do certificado do Supabase (o mesmo da Vercel)
 #   TELEGRAM_BOT_TOKEN   token do bot
 #   TELEGRAM_CHAT_ID     chat que recebe o alerta
-# Ajustes opcionais em "Variables": VIGIA_LIMITE_MINUTOS, VIGIA_LEMBRETE_HORAS.
+# Ajustes opcionais em "Variables": VIGIA_LIMITE_MINUTOS, VIGIA_FILA_LIMITE_MINUTOS,
+# VIGIA_LEMBRETE_HORAS.
 #
 # Teste: aba Actions → Vigia do bot → Run workflow, marcando "teste".
 # O GitHub pausa agendamentos de repositórios sem nenhum commit há 60 dias;
@@ -53,6 +55,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_ALERTA_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           VIGIA_LIMITE_MINUTOS: ${{ vars.VIGIA_LIMITE_MINUTOS }}
+          VIGIA_FILA_LIMITE_MINUTOS: ${{ vars.VIGIA_FILA_LIMITE_MINUTOS }}
           VIGIA_LEMBRETE_HORAS: ${{ vars.VIGIA_LEMBRETE_HORAS }}
           VIGIA_JANELA_MINUTOS: "30"
         run: python -m interfaces.vigia ${{ inputs.teste && '--teste' || '' }}
