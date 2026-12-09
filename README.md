@@ -72,6 +72,8 @@ rodada falha e a seguinte reconecta sozinha.
 | Fila de promoções | Redis no Docker do notebook |
 | Painel publicado | Vercel. Passo a passo em [docs/deploy-vercel.md](docs/deploy-vercel.md) |
 | Contrato scraper → notifier | [docs/evento-promocao.md](docs/evento-promocao.md) |
+| Bot em containers e backup | [docs/docker.md](docs/docker.md) |
+| Como o painel carrega a lista | [docs/painel.md](docs/painel.md) |
 | Testes | `pytest` (scraper), `go test` (notifier), `node --test` (painel); todos no CI do GitHub |
 
 ## Limitações conhecidas

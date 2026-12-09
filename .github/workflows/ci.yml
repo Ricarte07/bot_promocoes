@@ -73,6 +73,16 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
 
+  docker:
+    name: imagens Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # Só confere que as imagens do bot continuam construindo; nada é publicado.
+      - run: docker build -f services/scraper/Dockerfile -t promo-scraper .
+      - run: docker build -f services/notifier/Dockerfile -t promo-notifier .
+      - run: sh -n docker/entrypoint.sh && sh -n docker/backup.sh
+
   web:
     name: web (Next.js)
     runs-on: ubuntu-latest

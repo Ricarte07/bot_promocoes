@@ -4,7 +4,8 @@
 # Uso, na raiz do projeto:
 #   powershell -ExecutionPolicy Bypass -File .\iniciar-bot.ps1
 #   powershell -ExecutionPolicy Bypass -File .\iniciar-bot.ps1 -ComPainel   # abre também o painel web
-param([switch]$ComPainel)
+#   powershell -ExecutionPolicy Bypass -File .\iniciar-bot.ps1 -Docker      # bot em containers (docs/docker.md)
+param([switch]$ComPainel, [switch]$Docker)
 
 $ErrorActionPreference = 'Stop'
 $raiz = $PSScriptRoot
@@ -50,6 +51,24 @@ if ($rodando) {
 
 docker info *> $null
 if ($LASTEXITCODE -ne 0) { throw 'O Docker não está rodando. Abra o Docker Desktop, espere ele iniciar e rode de novo.' }
+
+# O bot em containers e o das janelas não podem rodar juntos (coletariam em dobro).
+$emContainer = docker ps -q --filter 'name=^promo-(scraper|notifier)$'
+if ($Docker) {
+    Write-Host 'Subindo o bot em containers (scraper, notifier, backup e Redis)...'
+    docker compose -f (Join-Path $raiz 'docker-compose.yml') --profile bot up -d --build
+    if ($LASTEXITCODE -ne 0) { throw 'Os containers não subiram. Veja: docker compose --profile bot logs' }
+    Write-Host ''
+    Write-Host 'Bufos Promo no ar em containers:' -ForegroundColor Green
+    Write-Host '  - voltam sozinhos se caírem e quando o Docker Desktop abrir'
+    Write-Host '  - logs: docker compose logs -f scraper notifier backup'
+    Write-Host '  - parar: docker compose --profile bot stop scraper notifier backup'
+    exit 0
+}
+if ($emContainer) {
+    Write-Host 'O bot já está rodando em containers. Pare com: docker compose --profile bot stop scraper notifier backup' -ForegroundColor Yellow
+    exit 1
+}
 
 Write-Host 'Subindo o Redis...'
 docker compose -f (Join-Path $raiz 'docker-compose.yml') up -d --wait redis

@@ -40,6 +40,69 @@ services:
       timeout: 3s
       retries: 10
 
+  # --- O bot em containers (perfil "bot") -------------------------------------
+  # Sobem só com: docker compose --profile bot up -d --build
+  # (ou iniciar-bot.ps1 -Docker). Voltam sozinhos se caírem e quando o Docker
+  # Desktop abre. Não rode junto com o bot das janelas do iniciar-bot.ps1.
+  # A fila é sempre a do Postgres (eventos_pendentes, sql/008).
+  scraper:
+    profiles: ["bot"]
+    build:
+      context: .
+      dockerfile: services/scraper/Dockerfile
+    container_name: promo-scraper
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      EVENTOS_TRANSPORTE: postgres
+      PERSISTENCIA: postgres
+    volumes:
+      - ${CERTS_DIR:-../certs}:/certs:ro
+      # Editar a lista de produtos não exige reconstruir a imagem, só reiniciar.
+      - ./services/scraper/produtos.json:/app/produtos.json:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    logging: &logs
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  notifier:
+    profiles: ["bot"]
+    build:
+      context: .
+      dockerfile: services/notifier/Dockerfile
+    container_name: promo-notifier
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      NOTIFIER_FONTE: postgres
+    volumes:
+      - ${CERTS_DIR:-../certs}:/certs:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    logging: *logs
+
+  # Cópia diária do banco oficial em BACKUP_DIR (padrão: a pasta backups ao lado do
+  # projeto). Precisa da BACKUP_DATABASE_URL (sql/010). Restaurar: docs/backup.md.
+  backup:
+    profiles: ["bot"]
+    image: postgres:17-alpine
+    container_name: promo-backup
+    restart: unless-stopped
+    env_file: .env
+    entrypoint: ["sh", "/entrypoint.sh"]
+    command: ["sh", "/backup.sh"]
+    volumes:
+      - ${CERTS_DIR:-../certs}:/certs:ro
+      - ${BACKUP_DIR:-../backups}:/backups
+      - ./docker/entrypoint.sh:/entrypoint.sh:ro
+      - ./docker/backup.sh:/backup.sh:ro
+    logging: *logs
+
 volumes:
   redis-dados:
   postgres-dados:
