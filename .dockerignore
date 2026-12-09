@@ -1,0 +1,13 @@
+# Só o código entra na imagem: nada de senha, ambiente local ou build.
+.env
+.env.*
+!.env.example
+.git
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/node_modules
+**/.next
+services/web
+services/notifier/bin
