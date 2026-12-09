@@ -10,7 +10,7 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { closeAtLastVisit, connectionConfig, mapDatabaseProducts, readPostgresProducts } = await import('../lib/catalog/postgres-source.ts');
+const { closeAtLastVisit, connectionConfig, mapDatabaseProducts, readPostgresProducts, readProductHistory } = await import('../lib/catalog/postgres-source.ts');
 const { isPromotion } = await import('../lib/products/selectors.ts');
 
 test('ofertas descobertas em categorias usam nome e ID coletados, sem depender dos endereços monitorados', () => {
@@ -148,8 +148,12 @@ with conectar(os.environ['DATABASE_URL']) as c:
       assert.equal(products[0].price, 90);
       assert.equal(products[0].coupon, 'CODIGO');
       assert.equal(products[0].couponDiscount, null);
+      // A lista vem sem histórico; ele é lido por produto.
+      assert.equal(products[0].history, undefined);
       // Primeira coleta, a mudança para 90 e a coleta mais recente; a repetição de 100 sai.
-      assert.deepEqual(products[0].history.map((p) => p.price), [100, 90, 90]);
+      const history = await readProductHistory('kabum', '999');
+      assert.deepEqual(history.map((p) => p.price), [100, 90, 90]);
+      assert.equal(await readProductHistory('kabum', 'nao-existe'), null);
       // 10% abaixo da referência: o bot não chama de promoção, e o painel também não.
       assert.equal(products[0].onSale, false);
 

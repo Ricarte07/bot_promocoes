@@ -1,8 +1,8 @@
-import type { Product } from '../../lib/catalog/types';
+import type { Observation, Product } from '../../lib/catalog/types';
 import { formatMoney, formatDate, formatShortDate } from '../../lib/products/format';
 import { CHART, lowestLineY, stepPath } from '../../lib/products/chart';
-export default function PriceHistory({ product }: { product: Product }) {
-  const points = product.history;
+export default function PriceHistory({ product, history }: { product: Product; history: Observation[] }) {
+  const points = history;
   const min = points.length ? Math.min(...points.map((p) => p.price)) : null;
   const max = points.length ? Math.max(...points.map((p) => p.price)) : null;
   return (

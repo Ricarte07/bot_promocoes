@@ -9,7 +9,7 @@ import { useRelogio } from './use-relogio';
 import type { Catalog, Product } from '../lib/catalog/types';
 import { catalogView, timeLine } from '../lib/catalog/view';
 import ProductCard from '../components/catalog/product-card';
-import PriceHistory from '../components/catalog/price-history';
+import ProductHistory from '../components/catalog/product-history';
 import CatalogStats from '../components/catalog/catalog-stats';
 import ProductFilters from '../components/catalog/product-filters';
 import {
@@ -258,7 +258,7 @@ export default function Dashboard({ catalog }: { catalog: Catalog }) {
                       </div>
                       <p className="history-navigation-hint">Use a busca acima para encontrar um produto pelo nome.</p>
                     </div>
-                    <PriceHistory product={chosen} />
+                    <ProductHistory product={chosen} version={catalog.loadedAt} />
                   </>
                 ) : (
                   <div className="empty">
