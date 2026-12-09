@@ -1,7 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 import Link from 'next/link';
 import Brand from './brand';
 import ThemeToggle from './theme-toggle';
@@ -26,17 +25,22 @@ import {
 const INITIAL_FILTERS: Filters = { ...EMPTY_FILTERS, show: 'promocoes' };
 // Quantas linhas aparecem de cada vez: o catálogo inteiro passa de 800 produtos.
 const PAGE_SIZE = 50;
-// Com a página aberta, os dados são relidos do banco depois deste tempo. O bot grava
-// a cada rodada (~10 min), então 5 min mantém a tela no máximo uma rodada atrás.
-const ATUALIZAR_A_CADA_MS = 5 * 60_000;
-export default function Dashboard({ catalog }: { catalog: Catalog }) {
+// catalog vem de /api/catalogo (ver use-catalogo.ts), que também cuida da
+// atualização sozinha a cada 5 min.
+export default function Dashboard({
+  catalog,
+  pending,
+  onRefresh,
+}: {
+  catalog: Catalog;
+  pending: boolean;
+  onRefresh: () => void;
+}) {
   const [section, setSection] = useState('Produtos');
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
   const [order, setOrder] = useState<SortOrder>('desconto');
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [selected, setSelected] = useState('');
-  const [pending, startTransition] = useTransition();
-  const router = useRouter();
   // Mudar a seleção volta para a primeira página da lista.
   function clearFilters() {
     setFilters(EMPTY_FILTERS);
@@ -77,25 +81,8 @@ export default function Dashboard({ catalog }: { catalog: Catalog }) {
     const product = filtered[chosenIndex + direction];
     if (product) setSelected(`${product.store}:${product.id}`);
   }
-  const refresh = () => startTransition(() => router.refresh());
+  const refresh = onRefresh;
 
-  // Relê os dados sozinho quando passam de 5 min, mas só com a aba à vista: uma aba
-  // esquecida em segundo plano não fica consultando o banco. Ao voltar para a aba,
-  // se os dados estiverem velhos, atualiza na hora. Filtros e seleção continuam.
-  useEffect(() => {
-    if (pending) return;
-    const talvezAtualizar = () => {
-      if (document.visibilityState === 'visible' && Date.now() - loadedAt >= ATUALIZAR_A_CADA_MS) {
-        startTransition(() => router.refresh());
-      }
-    };
-    const id = setInterval(talvezAtualizar, 30_000);
-    document.addEventListener('visibilitychange', talvezAtualizar);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener('visibilitychange', talvezAtualizar);
-    };
-  }, [loadedAt, pending, router]);
   return (
     <>
       <a href="#content" className="skip">

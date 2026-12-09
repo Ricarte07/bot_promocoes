@@ -1,27 +1,6 @@
-import { Suspense } from 'react';
-import { connection } from 'next/server';
-import { getCatalog } from '../lib/catalog';
-import Brand from './brand';
-import Dashboard from './dashboard';
+import Painel from './painel';
 
-async function Catalog() {
-  await connection();
-  return <Dashboard catalog={await getCatalog()} />;
-}
+// A página em si é fixa; a lista vem de /api/catalogo, que fica guardada na CDN.
 export default function Home() {
-  return (
-    <Suspense
-      fallback={
-        <main className="loading" role="status">
-          <span className="brand">
-            <Brand />
-          </span>
-          <h1>Buscando seus produtos…</h1>
-          <p>Consultando a fonte de dados disponível.</p>
-        </main>
-      }
-    >
-      <Catalog />
-    </Suspense>
-  );
+  return <Painel />;
 }
