@@ -19,6 +19,7 @@ from abc import abstractmethod
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Callable, Iterator, Optional
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -55,11 +56,76 @@ class ProdutoExtraido:
     preco_de: Optional[Decimal] = field(default=None, kw_only=True)  # preço "de" da loja, se houver    
 
 
-def baixar_html(url: str, timeout: float = 15.0) -> str:
-    """Faz uma única requisição HTTP e devolve o HTML como texto."""
-    resposta = requests.get(url, headers={"User-Agent": _USER_AGENT}, timeout=timeout)
-    resposta.raise_for_status()
-    return resposta.text
+# Só estes endereços podem ser baixados. A lista de URLs vem do produtos.json ou
+# da tabela produtos_monitorados; sem esta trava, um endereço errado (ou mal-
+# intencionado) faria o bot acessar qualquer servidor, inclusive da rede local.
+HOSTS_PERMITIDOS = frozenset({"www.kabum.com.br", "www.americanas.com.br"})
+MAX_REDIRECIONAMENTOS = 5
+# Uma página de produto ou listagem tem algumas centenas de KB; 8 MB é folga
+# grande e impede que uma resposta gigante (ou sem fim) encha a memória.
+LIMITE_BYTES = 8 * 1024 * 1024
+_PEDACO = 64 * 1024
+
+
+class DownloadRecusado(requests.RequestException):
+    """Endereço fora das lojas, redirecionamento demais ou página grande demais.
+
+    É uma RequestException: os coletores já tratam esse erro como "página com
+    problema" (log de aviso e segue para a próxima), sem derrubar a rodada.
+    """
+
+
+def conferir_endereco(url: str, hosts: frozenset[str] = HOSTS_PERMITIDOS) -> None:
+    partes = urlsplit(url)
+    if partes.scheme != "https":
+        raise DownloadRecusado(f"só https é permitido: {partes.scheme or 'sem esquema'}://{partes.hostname}")
+    if partes.hostname not in hosts or partes.port not in (None, 443) or partes.username or partes.password:
+        raise DownloadRecusado(f"endereço fora das lojas monitoradas: {partes.hostname}")
+
+
+def baixar_html(
+    url: str,
+    timeout: float = 15.0,
+    hosts: frozenset[str] = HOSTS_PERMITIDOS,
+    limite_bytes: int = LIMITE_BYTES,
+    sessao=requests,
+) -> str:
+    """Baixa uma página de uma das lojas e devolve o HTML como texto.
+
+    Segue redirecionamentos um a um (até MAX_REDIRECIONAMENTOS), conferindo
+    cada destino, e lê no máximo limite_bytes.
+    """
+    for _ in range(MAX_REDIRECIONAMENTOS + 1):
+        conferir_endereco(url, hosts)
+        resposta = sessao.get(
+            url, headers={"User-Agent": _USER_AGENT}, timeout=timeout,
+            allow_redirects=False, stream=True,
+        )
+        try:
+            if resposta.is_redirect:
+                destino = resposta.headers.get("Location", "")
+                url = urljoin(url, destino)
+                continue
+            resposta.raise_for_status()
+            return _ler_com_limite(resposta, limite_bytes)
+        finally:
+            resposta.close()
+    raise DownloadRecusado(f"mais de {MAX_REDIRECIONAMENTOS} redirecionamentos")
+
+
+def _ler_com_limite(resposta, limite_bytes: int) -> str:
+    declarado = resposta.headers.get("Content-Length")
+    if declarado and declarado.isdigit() and int(declarado) > limite_bytes:
+        raise DownloadRecusado(f"página grande demais ({int(declarado)} bytes)")
+    conteudo = bytearray()
+    for pedaco in resposta.iter_content(_PEDACO):
+        conteudo += pedaco
+        if len(conteudo) > limite_bytes:
+            raise DownloadRecusado(f"página grande demais (mais de {limite_bytes} bytes)")
+    # resposta.encoding vem do cabeçalho Content-Type, como em resposta.text
+    # (text/* sem charset vira ISO-8859-1); sem cabeçalho nenhum, utf-8.
+    codificacao = resposta.encoding or "utf-8"
+    return bytes(conteudo).decode(codificacao, errors="replace")
 
 
 class ColetorPorUrls(ColetorDePrecos):
